@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.12.1](https://github.com/croll83/companion/compare/the-companion-v1.12.0...the-companion-v1.12.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* **service:** keep the service running when a child runs out of memory ([d579d5b](https://github.com/croll83/companion/commit/d579d5b0031fcacc369f6893e138803e12598e71))
+* **service:** keep the service running when a child runs out of memory ([bdffe6e](https://github.com/croll83/companion/commit/bdffe6ed69af2fa9119c4138bc0febc146f9295c))
+
 ## [1.12.0](https://github.com/croll83/companion/compare/the-companion-v1.11.2...the-companion-v1.12.0) (2026-11-20)
 
 
