@@ -223,6 +223,14 @@ describe("generateSystemdUnit", () => {
     expect(unit).toContain("SuccessExitStatus=42");
   });
 
+  // A session's script that runs the machine out of memory is killed by the
+  // kernel; with systemd's default OOMPolicy=stop that also stopped the unit
+  // and killed every session. The unit must keep running.
+  it("keeps the unit running when the kernel kills a child for lack of memory", () => {
+    const unit = service.generateSystemdUnit({ binPath: "/usr/local/bin/the-companion" });
+    expect(unit).toContain("OOMPolicy=continue");
+  });
+
   it("uses enriched PATH from path-resolver when no path option given", () => {
     const unit = service.generateSystemdUnit({ binPath: "/usr/local/bin/the-companion" });
     expect(unit).toContain(`Environment=PATH=${MOCK_SERVICE_PATH}`);
