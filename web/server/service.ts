@@ -139,6 +139,10 @@ WorkingDirectory=${home}
 Restart=always
 RestartSec=5
 SuccessExitStatus=42
+# Every session's CLI and whatever it runs live in this unit. A child the
+# kernel kills for lack of memory (a session's heavy script) must die alone:
+# the default OOMPolicy=stop stopped the whole unit, and every session with it.
+OOMPolicy=continue
 StandardOutput=append:${STDOUT_LOG}
 StandardError=append:${STDERR_LOG}
 Environment=NODE_ENV=production
