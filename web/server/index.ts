@@ -281,6 +281,10 @@ const fetchHandler = async (req: Request, server: AnyBunServer): Promise<Respons
 
 const websocketHandlers = {
   idleTimeout: 0,
+  // Attachments travel base64 in the browser's message (4/3 of their size):
+  // Bun's default 16 MB cap dropped a message with a couple of large files.
+  // The composer keeps a message under ATTACHMENTS_MAX_BYTES (utils/image.ts).
+  maxPayloadLength: 64 * 1024 * 1024,
   sendPings: false, // Disable Bun ping timeout that kills CLI connections (code 1006)
   open(ws: ServerWebSocket<SocketData>) {
     const data = ws.data;

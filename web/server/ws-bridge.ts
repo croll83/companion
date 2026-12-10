@@ -1606,7 +1606,11 @@ export class WsBridge {
       const ts = Date.now();
       // Attachments are kept as files: the history (and every reload of the
       // chat) shows them by path instead of carrying their base64.
-      const attachments = msg.images?.length ? storeMessageAttachments(session.id, msg.images) : [];
+      // Saved one by one so each attachment keeps its path: the backend then
+      // hands the model that file instead of writing a second copy.
+      const stored = (msg.images ?? []).map((img) => storeMessageAttachments(session.id, [img])[0] ?? null);
+      if (msg.images?.length) msg = { ...msg, images: msg.images.map((img, i) => (stored[i] ? { ...img, path: stored[i]!.path } : img)) };
+      const attachments = stored.filter((a): a is NonNullable<typeof a> => !!a);
       const userMessage: BrowserIncomingMessage = {
         type: "user_message",
         content: msg.content,

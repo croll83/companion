@@ -2359,6 +2359,18 @@ describe("Browser message routing", () => {
     expect(sent.message.content[1].text).toBe("What's in this image?");
   });
 
+  // The file saved for the history is the one the model is told to read: one
+  // copy on disk per attachment, whatever the backend.
+  it("user_message with a non-image file: the CLI gets the saved file's path", () => {
+    bridge.handleBrowserMessage(browser, JSON.stringify({
+      type: "user_message",
+      content: "Apri questo",
+      images: [{ media_type: "application/zip", data: "emlw", name: "p.zip" }],
+    }));
+    const sent = JSON.parse((cli.send.mock.calls.at(-1)![0] as string).trim());
+    expect(sent.message.content.at(-1).text).toContain("`/uploads/s1/0-p.zip` (p.zip, application/zip, 3 byte)");
+  });
+
   // The history keeps the attachments as saved files (paths, no base64), so a
   // reload or reconnect of the chat still shows them; text-only messages carry none.
   it("user_message with images: the history keeps them as saved files", () => {

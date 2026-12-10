@@ -26,7 +26,7 @@ import { reportProtocolDrift } from "./protocol-monitor.js";
 import { isKnownServerNotification } from "./codex-protocol-known.js";
 import { log } from "./logger.js";
 import { deliverLoopbackCallback } from "./mcp-oauth.js";
-import { INLINE_IMAGE_TYPES, saveAttachment, attachmentNote, type SavedAttachment } from "./attachment-store.js";
+import { INLINE_IMAGE_TYPES, attachmentFile, attachmentNote, type SavedAttachment } from "./attachment-store.js";
 
 /** Retryable: thread/resume refused because the previous app-server still holds the thread lock. */
 class CodexThreadLockConflict extends Error {
@@ -1300,7 +1300,7 @@ export class CodexAdapter implements IBackendAdapter {
           continue;
         }
         try {
-          savedFiles.push(saveAttachment(this.sessionId, img));
+          savedFiles.push(attachmentFile(this.sessionId, img));
         } catch (e) {
           log.error("codex-adapter", "Failed to persist attachment", {
             sessionId: this.sessionId,

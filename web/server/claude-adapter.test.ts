@@ -571,6 +571,30 @@ describe("send() — outgoing message translation", () => {
     expect(sent.message.content[1]).toEqual({ type: "text", text: "Summarize this" });
   });
 
+  // Any file can be attached now: images Claude takes inline and PDFs up to
+  // 20 MB go inline; anything else (zip, Office, HEIC, a larger PDF) is a
+  // file on disk the model reads, using the copy the bridge saved (`path`).
+  it("user_message with other files → the model gets their paths, not image blocks", () => {
+    const bigPdf = "A".repeat(28_000_000);
+    adapter.send({
+      type: "user_message",
+      content: "Guarda questi",
+      images: [
+        { media_type: "image/png", data: "png64" },
+        { media_type: "application/zip", data: "emlw", name: "progetto.zip", path: "/up/s/1-progetto.zip" },
+        { media_type: "image/heic", data: "aGVpYw==", name: "foto.heic", path: "/up/s/2-foto.heic" },
+        { media_type: "application/pdf", data: bigPdf, name: "manuale.pdf", path: "/up/s/3-manuale.pdf" },
+      ],
+    });
+    const content = getLastSent().message.content;
+    expect(content.map((b: { type: string }) => b.type)).toEqual(["image", "text"]);
+    const text = content[1].text as string;
+    expect(text.startsWith("Guarda questi")).toBe(true);
+    expect(text).toContain("`/up/s/1-progetto.zip` (progetto.zip, application/zip, 3 byte)");
+    expect(text).toContain("`/up/s/2-foto.heic` (foto.heic, image/heic");
+    expect(text).toContain("`/up/s/3-manuale.pdf` (manuale.pdf, application/pdf");
+  });
+
   it("permission_response allow → sends correct control_response NDJSON", () => {
     // An "allow" permission response should be translated into a
     // control_response with behavior: "allow" and updatedInput.

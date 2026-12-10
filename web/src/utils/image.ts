@@ -159,23 +159,47 @@ export async function prepareImageFile(file: File, codec: ImageCodec = browserCo
   }
 }
 
+/** Largest single attachment, and largest set of attachments in one message (raw bytes). */
+export const ATTACHMENT_MAX_BYTES = 30 * 1024 * 1024;
+export const ATTACHMENTS_MAX_BYTES = 40 * 1024 * 1024;
+
+const mb = (n: number) => `${Math.round((n / (1024 * 1024)) * 10) / 10} MB`;
+
 /**
- * Read picked or pasted files into attachments: images prepared first
- * (scaled down when needed), PDFs as they are when `pdf` is allowed, other
- * files skipped. `fallbackName` names a pasted file that has none.
+ * Read picked or pasted files into attachments, any type: images are prepared
+ * first (scaled down when needed), every other file goes as it is (the server
+ * hands the model a PDF inline or anything else as a file on disk). Files over
+ * ATTACHMENT_MAX_BYTES, or past ATTACHMENTS_MAX_BYTES together with
+ * `alreadyBytes`, are left out and listed in `rejected`. `fallbackName` names
+ * a pasted file that has none.
  */
 export async function readAttachments(
   files: File[],
-  opts: { pdf?: boolean; fallbackName?: (file: File) => string; codec?: ImageCodec } = {},
-): Promise<ImageAttachment[]> {
-  const out: ImageAttachment[] = [];
+  opts: { fallbackName?: (file: File) => string; codec?: ImageCodec; alreadyBytes?: number } = {},
+): Promise<{ attachments: ImageAttachment[]; rejected: string[] }> {
+  const attachments: ImageAttachment[] = [];
+  const rejected: string[] = [];
+  let total = opts.alreadyBytes ?? 0;
   for (const original of files) {
-    const isPdf = original.type === "application/pdf";
-    if (!original.type.startsWith("image/") && !(isPdf && opts.pdf)) continue;
-    const named = original.name ? original : new File([original], opts.fallbackName?.(original) ?? "image", { type: original.type });
-    const file = isPdf ? named : await prepareImageFile(named, opts.codec);
-    const { base64, mediaType } = await readFileAsBase64(file);
-    out.push({ name: file.name, base64, mediaType });
+    const type = original.type || "application/octet-stream";
+    const named = original.name && original.type ? original : new File([original], original.name || opts.fallbackName?.(original) || "file", { type });
+    const file = type.startsWith("image/") ? await prepareImageFile(named, opts.codec) : named;
+    if (file.size > ATTACHMENT_MAX_BYTES) {
+      rejected.push(`${file.name} (${mb(file.size)}: the limit is ${mb(ATTACHMENT_MAX_BYTES)} per file)`);
+      continue;
+    }
+    if (total + file.size > ATTACHMENTS_MAX_BYTES) {
+      rejected.push(`${file.name} (attachments of one message stop at ${mb(ATTACHMENTS_MAX_BYTES)})`);
+      continue;
+    }
+    total += file.size;
+    const { base64 } = await readFileAsBase64(file);
+    attachments.push({ name: file.name, base64, mediaType: file.type || type });
   }
-  return out;
+  return { attachments, rejected };
+}
+
+/** Raw size of attachments already picked (from their base64). */
+export function attachmentsBytes(list: ImageAttachment[]): number {
+  return list.reduce((n, a) => n + Math.floor((a.base64.length * 3) / 4), 0);
 }

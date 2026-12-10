@@ -1586,6 +1586,24 @@ describe("CodexAdapter", () => {
     expect(allWritten).toContain('"cwd":"/workspace"');
   });
 
+  // A file that is not an inline image reaches Codex by path; the copy the
+  // bridge saved for the chat history is used, no second copy is written.
+  it("passes a non-image attachment by the path the bridge saved", async () => {
+    const mock = createMockProcess();
+    const adapter = new CodexAdapter(mock.proc as never, "test-session", { model: "gpt-6.2-sol", cwd: "/workspace" });
+    await new Promise((r) => setTimeout(r, 50));
+    mock.stdout.push(JSON.stringify({ id: 1, result: { userAgent: "codex" } }) + "\n");
+    await new Promise((r) => setTimeout(r, 50));
+    mock.stdout.push(JSON.stringify({ id: 2, result: { thread: { id: "thr_1" } } }) + "\n");
+    await new Promise((r) => setTimeout(r, 50));
+    adapter.send({ type: "user_message", content: "leggi", images: [{ media_type: "text/csv", data: "YSxi", name: "dati.csv", path: "/up/s/9-dati.csv" }] });
+    await new Promise((r) => setTimeout(r, 50));
+    const turn = writtenRequests(mock).find((m) => m.method === "turn/start");
+    const input = turn?.params?.input as { type: string; text?: string }[];
+    expect(input.map((i) => i.type)).toEqual(["text"]);
+    expect(input[0].text).toContain("`/up/s/9-dati.csv` (dati.csv, text/csv, 3 byte)");
+  });
+
   // ── Side questions ("/btw") ──────────────────────────────────────────────────
 
   // thread/sample answers from the thread without adding a turn, also while a

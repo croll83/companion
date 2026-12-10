@@ -22,7 +22,7 @@ import { getModelsForBackend, getModesForBackend, getDefaultModel, getDefaultMod
 import type { BackendType } from "../types.js";
 import { EnvManager } from "./EnvManager.js";
 import { DomainFolderPicker, folderSlug, type FolderMode } from "./home/DomainFolderPicker.js";
-import { readAttachments, type ImageAttachment } from "../utils/image.js";
+import { attachmentsBytes, readAttachments, type ImageAttachment } from "../utils/image.js";
 import { LinearSection } from "./home/LinearSection.js";
 import { BranchPicker } from "./home/BranchPicker.js";
 import { LocalProviderPicker, defaultModelOf, type LocalChoice } from "./home/LocalProviderPicker.js";
@@ -143,6 +143,7 @@ export function HomePage() {
   const [images, setImages] = useState<ImageAttachment[]>([]);
   // Picked or pasted images still being scaled down: sending waits for them.
   const [preparing, setPreparing] = useState(0);
+  const [attachError, setAttachError] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const [dynamicModels, setDynamicModels] = useState<ModelOption[] | null>(null);
@@ -504,12 +505,17 @@ export function HomePage() {
     setVisibleResumeCandidateRows(INITIAL_VISIBLE_SESSION_ROWS);
   }, [normalizedResumeSearchQuery, showOlderResumeCandidates]);
 
-  /** Add picked or pasted images, scaled down first (utils/image.ts). */
+  /** Add picked or pasted files, any type: images are scaled down first (utils/image.ts). */
   async function addImages(files: File[]) {
     setPreparing((n) => n + 1);
+    setAttachError("");
     try {
-      const added = await readAttachments(files, { fallbackName: (f) => `pasted-${Date.now()}.${f.type.split("/")[1]}` });
-      setImages((prev) => [...prev, ...added]);
+      const { attachments, rejected } = await readAttachments(files, {
+        fallbackName: (f) => `pasted-${Date.now()}.${(f.type.split("/")[1] || "bin").replace(/[^\w]/g, "")}`,
+        alreadyBytes: attachmentsBytes(images),
+      });
+      setImages((prev) => [...prev, ...attachments]);
+      if (rejected.length) setAttachError(`Not attached: ${rejected.join("; ")}`);
     } finally {
       setPreparing((n) => n - 1);
     }
@@ -529,7 +535,7 @@ export function HomePage() {
     const items = e.clipboardData?.items;
     if (!items) return;
     const files = Array.from(items)
-      .filter((item) => item.type.startsWith("image/"))
+      .filter((item) => item.kind === "file")
       .map((item) => item.getAsFile())
       .filter((f): f is File => !!f);
     if (files.length === 0) return;
@@ -753,7 +759,7 @@ export function HomePage() {
           type: "user_message",
           content: initialMessage,
           session_id: sessionId,
-          images: images.length > 0 ? images.map((img) => ({ media_type: img.mediaType, data: img.base64 })) : undefined,
+          images: images.length > 0 ? images.map((img) => ({ media_type: img.mediaType, data: img.base64, name: img.name })) : undefined,
           client_msg_id: clientMsgId,
         });
 
@@ -762,7 +768,7 @@ export function HomePage() {
           id: clientMsgId,
           role: "user",
           content: initialMessage,
-          images: images.length > 0 ? images.map((img) => ({ media_type: img.mediaType, data: img.base64 })) : undefined,
+          images: images.length > 0 ? images.map((img) => ({ media_type: img.mediaType, data: img.base64, name: img.name })) : undefined,
           timestamp: Date.now(),
         });
       }
@@ -897,7 +903,6 @@ export function HomePage() {
         <input
           ref={fileInputRef}
           type="file"
-          accept="image/*"
           multiple
           onChange={handleFileSelect}
           className="hidden"
@@ -917,6 +922,7 @@ export function HomePage() {
             menuRef={mention.mentionMenuRef}
             className="absolute left-2 right-2 bottom-full mb-1"
           />
+          {attachError && <p role="alert" className="px-4 pt-3 text-[12px] text-cc-error">{attachError}</p>}
           {/* Context badges (Linear issue, images) — inside card to avoid external shift */}
           {(selectedLinearIssue || images.length > 0 || preparing > 0) && (
             <div className="flex items-center gap-2 px-4 pt-3 flex-wrap">
@@ -938,11 +944,17 @@ export function HomePage() {
               )}
               {images.map((img, i) => (
                 <div key={i} className="relative group">
-                  <img
-                    src={`data:${img.mediaType};base64,${img.base64}`}
-                    alt={img.name}
-                    className="w-10 h-10 rounded-lg object-cover border border-cc-border"
-                  />
+                  {img.mediaType.startsWith("image/") ? (
+                    <img
+                      src={`data:${img.mediaType};base64,${img.base64}`}
+                      alt={img.name}
+                      className="w-10 h-10 rounded-lg object-cover border border-cc-border"
+                    />
+                  ) : (
+                    <span title={img.name} className="h-10 max-w-[10rem] px-2 rounded-lg border border-cc-border bg-cc-bg flex items-center text-[10px] text-cc-fg truncate">
+                      📎 {img.name}
+                    </span>
+                  )}
                   <button
                     onClick={() => removeImage(i)}
                     className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-cc-error text-white flex items-center justify-center text-[10px] opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity cursor-pointer"

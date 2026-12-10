@@ -9,6 +9,7 @@
  * regardless of whether Claude Code or Codex is the backend.
  */
 
+import { INLINE_IMAGE_TYPES, INLINE_PDF_MAX_BYTES, attachmentFile, attachmentNote, base64Bytes, type SavedAttachment } from "./attachment-store.js";
 import { randomUUID } from "node:crypto";
 import { readFileSync, readlinkSync, readdirSync } from "node:fs";
 import type { ServerWebSocket, Subprocess } from "bun";
@@ -454,29 +455,31 @@ export class ClaudeAdapter implements IBackendAdapter {
   // -- Outgoing message handlers (browser -> NDJSON) --------------------------
 
   private handleOutgoingUserMessage(
-    msg: { type: "user_message"; content: string; session_id?: string; images?: { media_type: string; data: string }[] },
+    msg: { type: "user_message"; content: string; session_id?: string; images?: { media_type: string; data: string; name?: string; path?: string }[] },
   ): boolean {
-    // Build content: if images are present, use content block array; otherwise plain string
+    // Build content: if attachments are present, use content block array; otherwise plain string
     let content: string | unknown[];
     if (msg.images?.length) {
-      // The `images` field carries any base64 attachment. PDFs become
-      // `document` blocks (Claude reads them natively); everything else is an
-      // `image` block. This lets the composer attach PDFs, not just images.
+      // The `images` field carries any base64 attachment. Images Claude takes
+      // inline become `image` blocks, PDFs (up to 20 MB) `document` blocks;
+      // anything else (archives, Office files, code, larger PDFs, HEIC...) is
+      // a file on disk the model reads by path, as with Codex.
       const blocks: unknown[] = [];
+      const files: SavedAttachment[] = [];
       for (const att of msg.images) {
-        if (att.media_type === "application/pdf") {
-          blocks.push({
-            type: "document",
-            source: { type: "base64", media_type: "application/pdf", data: att.data },
-          });
+        if (INLINE_IMAGE_TYPES.has(att.media_type)) {
+          blocks.push({ type: "image", source: { type: "base64", media_type: att.media_type, data: att.data } });
+        } else if (att.media_type === "application/pdf" && base64Bytes(att.data) <= INLINE_PDF_MAX_BYTES) {
+          blocks.push({ type: "document", source: { type: "base64", media_type: "application/pdf", data: att.data } });
         } else {
-          blocks.push({
-            type: "image",
-            source: { type: "base64", media_type: att.media_type, data: att.data },
-          });
+          try {
+            files.push(attachmentFile(this.sessionId, att));
+          } catch (err) {
+            console.warn(`[claude-adapter] could not save attachment ${att.name ?? att.media_type}:`, err);
+          }
         }
       }
-      blocks.push({ type: "text", text: msg.content });
+      blocks.push({ type: "text", text: msg.content + attachmentNote(files) });
       content = blocks;
     } else {
       content = msg.content;
