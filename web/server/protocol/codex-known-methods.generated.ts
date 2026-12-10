@@ -6,11 +6,12 @@
 // apart from "genuinely outside the protocol we know" — only the latter is real
 // drift worth alarming the user about.
 //
-// Source CLI: codex-cli 0.153.4
-// Generated:  2026-09-11
+// Source CLI: codex-cli 0.175.0
+// Generated:  2026-12-10
 
 /** server -> client notifications (no response expected) */
 export const CODEX_SERVER_NOTIFICATIONS: readonly string[] = [
+  "account/gatewayOAuth/changed",
   "account/login/completed",
   "account/rateLimits/updated",
   "account/updated",
@@ -57,6 +58,7 @@ export const CODEX_SERVER_NOTIFICATIONS: readonly string[] = [
   "serverRequest/resolved",
   "skills/changed",
   "thread/archived",
+  "thread/attachment/updated",
   "thread/closed",
   "thread/compacted",
   "thread/deleted",
@@ -65,8 +67,10 @@ export const CODEX_SERVER_NOTIFICATIONS: readonly string[] = [
   "thread/goal/cleared",
   "thread/goal/updated",
   "thread/name/updated",
+  "thread/prediction/updated",
   "thread/project/updated",
   "thread/queue/changed",
+  "thread/readState/changed",
   "thread/realtime/closed",
   "thread/realtime/error",
   "thread/realtime/item/completed",
@@ -79,6 +83,9 @@ export const CODEX_SERVER_NOTIFICATIONS: readonly string[] = [
   "thread/realtime/transcript/delta",
   "thread/realtime/transcript/done",
   "thread/reverted",
+  "thread/sample/textDelta",
+  "thread/search/partial",
+  "thread/section/changed",
   "thread/settings/updated",
   "thread/started",
   "thread/status/changed",
@@ -99,7 +106,6 @@ export const CODEX_SERVER_REQUESTS: readonly string[] = [
   "account/chatgptAuthTokens/refresh",
   "applyPatchApproval",
   "attestation/generate",
-  "currentTime/read",
   "execCommandApproval",
   "item/commandExecution/requestApproval",
   "item/fileChange/requestApproval",
