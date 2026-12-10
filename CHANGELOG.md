@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.13.0](https://github.com/croll83/companion/compare/the-companion-v1.12.2...the-companion-v1.13.0) (2026-12-10)
+
+
+### Features
+
+* **codex:** keep the Codex CLI up to date and know its protocol ([973952c](https://github.com/croll83/companion/commit/973952c867181ee05dcad3632adc755a951772ee))
+* **codex:** keep the Codex CLI up to date and know its protocol ([4a33388](https://github.com/croll83/companion/commit/4a3338899b2f54478625ee809f4f2a3018d1dad8))
+
 ## [1.12.2](https://github.com/croll83/companion/compare/the-companion-v1.12.1...the-companion-v1.12.2) (2026-12-10)
 
 
