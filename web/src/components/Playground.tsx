@@ -11,6 +11,7 @@ import {
 } from "./ToolBlock.js";
 import { DiffViewer } from "./DiffViewer.js";
 import { useStore } from "../store.js";
+import { SideQuestionPanel } from "./SideQuestionPanel.js";
 import { navigateToSession, navigateHome } from "../utils/routing.js";
 import { UpdateBanner } from "./UpdateBanner.js";
 import { HostsBridgeAlert } from "./HostsBridgeAlert.js";
@@ -358,6 +359,22 @@ const MSG_ASSISTANT_LOCAL_IMAGE: ChatMessage = {
   content: "Here is the drawing:\n\n![board](/tmp/playground-uploads/drawing.png)",
   timestamp: Date.now() - 45000,
 };
+
+/** Side questions of a fake session, filled once in the real store (the panel reads it). */
+const PLAYGROUND_SQ_SESSION = "playground-side-questions";
+function PlaygroundSideQuestions() {
+  useEffect(() => {
+    const st = useStore.getState();
+    if (st.sideQuestions.get(PLAYGROUND_SQ_SESSION)?.length) return;
+    st.addSideQuestion(PLAYGROUND_SQ_SESSION, "pg1", "Che modello stai usando?");
+    st.finishSideQuestion(PLAYGROUND_SQ_SESSION, "pg1", { answer: "**GPT-6.2 Sol**, con effort medio." });
+    st.addSideQuestion(PLAYGROUND_SQ_SESSION, "pg2", "Quanto manca alla fine del refactor?");
+    st.appendSideQuestionDelta(PLAYGROUND_SQ_SESSION, "pg2", "Mancano due file: ");
+    st.addSideQuestion(PLAYGROUND_SQ_SESSION, "pg3", "E i test?");
+    st.finishSideQuestion(PLAYGROUND_SQ_SESSION, "pg3", { error: "The session is not running: send a message to start it, then ask again" });
+  }, []);
+  return <SideQuestionPanel sessionId={PLAYGROUND_SQ_SESSION} />;
+}
 
 const MSG_ASSISTANT: ChatMessage = {
   id: "msg-3",
@@ -1166,6 +1183,9 @@ export function Playground() {
             </Card>
             <Card label="Assistant message with a local image">
               <MessageBubble message={MSG_ASSISTANT_LOCAL_IMAGE} />
+            </Card>
+            <Card label="Side questions (/btw): answered, streaming, failed">
+              <PlaygroundSideQuestions />
             </Card>
             <Card label="Assistant message (markdown)">
               <MessageBubble message={MSG_ASSISTANT} />

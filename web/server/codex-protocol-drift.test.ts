@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { CODEX_SERVER_NOTIFICATIONS, CODEX_SERVER_REQUESTS } from "./protocol/codex-known-methods.generated.js";
+import { CODEX_CLIENT_REQUESTS, CODEX_SERVER_NOTIFICATIONS, CODEX_SERVER_REQUESTS } from "./protocol/codex-known-methods.generated.js";
 
 function readFile(relativePath: string): string {
   return readFileSync(resolve(process.cwd(), relativePath), "utf-8");
@@ -116,10 +116,13 @@ describe("Codex adapter method drift vs upstream protocol snapshot", () => {
       ).toBe(true);
     }
 
+    // A client method must exist in the pinned snapshot or in the list
+    // generated from the CLI Companion is built against (thread/sample, ...).
+    const knownClientRequests = new Set(CODEX_CLIENT_REQUESTS);
     for (const method of calledClientMethods) {
       expect(
-        upstreamClientRequests.has(method) || upstreamClientNotifications.has(method),
-        `Unhandled by upstream snapshot (client method): ${method}`,
+        upstreamClientRequests.has(method) || upstreamClientNotifications.has(method) || knownClientRequests.has(method),
+        `Client method in neither the pinned snapshot nor the generated list: ${method}`,
       ).toBe(true);
     }
   });

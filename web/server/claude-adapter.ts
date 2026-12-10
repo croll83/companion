@@ -55,6 +55,9 @@ const CLI_DEDUP_WINDOW = 2000;
 
 // --- Claude Code Adapter ------------------------------------------------------
 
+/** A side question reads the whole conversation: give it time. */
+const SIDE_QUESTION_TIMEOUT_MS = 180_000;
+
 export class ClaudeAdapter implements IBackendAdapter {
   private sessionId: string;
 
@@ -394,6 +397,10 @@ export class ClaudeAdapter implements IBackendAdapter {
       case "set_ultracode":
         return this.handleOutgoingSetUltracode(msg.enabled);
 
+      case "side_question":
+        this.handleOutgoingSideQuestion(msg);
+        return true;
+
       case "set_effort":
         return this.handleOutgoingSetEffort(msg.effort);
 
@@ -575,6 +582,24 @@ export class ClaudeAdapter implements IBackendAdapter {
       { subtype: "apply_flag_settings", settings },
       { subtype: "apply_flag_settings", resolve: () => readBack(), reject: (error) => readBack(error) },
     );
+  }
+
+  /**
+   * A side question ("/btw"): the CLI's `side_question` control request
+   * answers from the conversation without adding to it or stopping a turn
+   * (probed on CLI 2.1.326: `{response, synthetic}`). Earlier side questions
+   * go along as `history` so follow-ups work.
+   */
+  private handleOutgoingSideQuestion(msg: Extract<BrowserOutgoingMessage, { type: "side_question" }>): void {
+    const history = (msg.history ?? []).filter((h) => typeof h?.question === "string" && typeof h?.response === "string").slice(-10);
+    const reply = (r: { answer?: string; error?: string }) =>
+      this.browserMessageCb?.({ type: "side_question_result", request_id: msg.request_id, ...r });
+    this.requestControl({ subtype: "side_question", question: msg.question, ...(history.length ? { history } : {}) }, SIDE_QUESTION_TIMEOUT_MS)
+      .then((response) => {
+        const answer = (response as { response?: unknown }).response;
+        reply(typeof answer === "string" && answer.trim() ? { answer } : { error: "The CLI gave no answer" });
+      })
+      .catch((err: unknown) => reply({ error: err instanceof Error ? err.message : String(err) }));
   }
 
   /**

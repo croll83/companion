@@ -11,6 +11,7 @@ import { MentionMenu } from "./MentionMenu.js";
 import { useMentionMenu } from "../utils/use-mention-menu.js";
 
 import { readAttachments, type ImageAttachment } from "../utils/image.js";
+import { SideQuestionPanel, SIDE_QUESTION_PREFIX, sideQuestionText } from "./SideQuestionPanel.js";
 
 /** Stable reference to avoid infinite re-renders in Zustand selectors. */
 const emptyStringArray: string[] = [];
@@ -138,9 +139,32 @@ export function Composer({ sessionId }: { sessionId: string }) {
     }
   }, [mention]);
 
+  /**
+   * "/btw <question>": a side question, answered from the session's context
+   * without entering the conversation or stopping the agent. Earlier answered
+   * side questions go along so a follow-up works.
+   */
+  function askSideQuestion(question: string) {
+    const store = useStore.getState();
+    const history = (store.sideQuestions.get(sessionId) ?? [])
+      .filter((q) => q.status === "done" && q.answer)
+      .map((q) => ({ question: q.question, response: q.answer }));
+    const id = createClientMessageId();
+    store.addSideQuestion(sessionId, id, question);
+    sendToSession(sessionId, { type: "side_question", request_id: id, question, ...(history.length ? { history } : {}) });
+    setText("");
+    if (textareaRef.current) textareaRef.current.style.height = "auto";
+    textareaRef.current?.focus();
+  }
+
   function handleSend() {
     const msg = text.trim();
     if (!msg || !isConnected || preparing > 0) return;
+    const side = sideQuestionText(msg);
+    if (side !== null) {
+      if (side) askSideQuestion(side);
+      return;
+    }
     const clientMsgId = createClientMessageId();
 
     sendToSession(sessionId, {
@@ -394,6 +418,8 @@ export function Composer({ sessionId }: { sessionId: string }) {
           aria-label="Attach images or PDFs"
         />
 
+        <SideQuestionPanel sessionId={sessionId} />
+
         {/* Prompt suggestion chips */}
         {promptSuggestions.length > 0 && (
           <div className="flex flex-wrap gap-1.5 px-2 sm:px-4 pb-2">
@@ -590,6 +616,25 @@ export function Composer({ sessionId }: { sessionId: string }) {
 
             <div className="flex-1" />
 
+            {/* Side question ("/btw"): answered aside, not added to the conversation */}
+            <button
+              type="button"
+              onClick={() => {
+                if (!sideQuestionText(text)) setText(`${SIDE_QUESTION_PREFIX}${text.trimStart()}`);
+                textareaRef.current?.focus();
+              }}
+              disabled={!isConnected}
+              className={`flex items-center justify-center h-8 px-1.5 rounded-md text-[11px] font-semibold transition-colors ${
+                isConnected
+                  ? "text-cc-muted hover:text-cc-fg hover:bg-cc-hover cursor-pointer"
+                  : "text-cc-muted opacity-30 cursor-not-allowed"
+              }`}
+              title="Side question: ask without adding to the conversation (/btw)"
+              aria-label="Side question"
+            >
+              btw
+            </button>
+
             <button
               onClick={() => {
                 const defaultName = text.trim().slice(0, 32);
@@ -705,6 +750,25 @@ export function Composer({ sessionId }: { sessionId: string }) {
             </button>
 
             {/* Save prompt (bookmark) */}
+            {/* Side question ("/btw"): answered aside, not added to the conversation */}
+            <button
+              type="button"
+              onClick={() => {
+                if (!sideQuestionText(text)) setText(`${SIDE_QUESTION_PREFIX}${text.trimStart()}`);
+                textareaRef.current?.focus();
+              }}
+              disabled={!isConnected}
+              className={`flex items-center justify-center h-8 px-1.5 rounded-md text-[11px] font-semibold transition-colors ${
+                isConnected
+                  ? "text-cc-muted hover:text-cc-fg hover:bg-cc-hover cursor-pointer"
+                  : "text-cc-muted opacity-30 cursor-not-allowed"
+              }`}
+              title="Side question: ask without adding to the conversation (/btw)"
+              aria-label="Side question"
+            >
+              btw
+            </button>
+
             <button
               onClick={() => {
                 const defaultName = text.trim().slice(0, 32);

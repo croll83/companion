@@ -2069,6 +2069,26 @@ describe("Browser message routing", () => {
     }
   });
 
+  // A side question is answered now or not at all: with the CLI down it is
+  // not queued (nor does it relaunch the session); the browser gets the reason.
+  it("side_question: answered with an error, not queued, when CLI not connected", () => {
+    bridge.handleCLIClose(cli);
+    browser.send.mockClear();
+    bridge.handleBrowserMessage(browser, JSON.stringify({ type: "side_question", request_id: "sq1", question: "q?" }));
+    const session = bridge.getSession("s1")!;
+    expect(session.pendingMessages).toHaveLength(0);
+    const sent = browser.send.mock.calls.map((c: unknown[]) => JSON.parse(String(c[0])));
+    expect(sent).toContainEqual(expect.objectContaining({ type: "side_question_result", request_id: "sq1", error: expect.stringContaining("not running") }));
+  });
+
+  // With the CLI up it goes to the backend as a control request (never into the history).
+  it("side_question: forwarded to the CLI and kept out of the history", () => {
+    bridge.handleBrowserMessage(browser, JSON.stringify({ type: "side_question", request_id: "sq2", question: "q?" }));
+    const sent = JSON.parse((cli.send.mock.calls.at(-1)![0] as string).trim());
+    expect(sent).toMatchObject({ type: "control_request", request: { subtype: "side_question", question: "q?" } });
+    expect(bridge.getSession("s1")!.messageHistory).toHaveLength(0);
+  });
+
   it("user_message: queues when CLI not connected", () => {
     // Close CLI
     bridge.handleCLIClose(cli);

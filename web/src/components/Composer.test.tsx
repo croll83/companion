@@ -13,6 +13,7 @@ const mockCreatePrompt = vi.fn();
 
 // Build a controllable mock store state
 let mockStoreState: Record<string, unknown> = {};
+const mockAddSideQuestion = vi.fn();
 
 const mockReadFileAsBase64 = vi.fn();
 
@@ -128,6 +129,9 @@ function setupMockStore(overrides: {
     setSdkSessions: vi.fn(),
     promptSuggestions: new Map<string, string[]>(),
     clearPromptSuggestions: mockClearPromptSuggestions,
+    sideQuestions: new Map(),
+    addSideQuestion: mockAddSideQuestion,
+    clearSideQuestions: vi.fn(),
   };
 }
 
@@ -157,6 +161,54 @@ describe("Composer basic rendering", () => {
     expect(sendBtn).toBeTruthy();
   });
 });
+
+// ─── Side questions ("/btw") ─────────────────────────────────────────────────
+
+describe("Composer side questions", () => {
+  // "/btw <q>" is asked aside: a side_question to the session, nothing appended
+  // to the conversation; answered ones go along as history for follow-ups.
+  it("sends /btw as a side question, not as a message", () => {
+    (mockStoreState.sideQuestions as Map<string, unknown>).set("s1", [
+      { id: "old", question: "Prima?", answer: "Sì", status: "done" },
+      { id: "err", question: "Rotta?", answer: "", status: "error", error: "x" },
+    ]);
+    setupMockStoreKeep();
+    const { container } = render(<Composer sessionId="s1" />);
+    const textarea = container.querySelector("textarea")!;
+    fireEvent.change(textarea, { target: { value: "/btw che colore?" } });
+    fireEvent.click(screen.getAllByTitle(/Send message|Add to what/)[0]);
+    expect(mockAddSideQuestion).toHaveBeenCalledWith("s1", expect.any(String), "che colore?");
+    expect(mockSendToSession).toHaveBeenCalledWith("s1", {
+      type: "side_question",
+      request_id: expect.any(String),
+      question: "che colore?",
+      history: [{ question: "Prima?", response: "Sì" }],
+    });
+    expect(mockAppendMessage).not.toHaveBeenCalled();
+    expect(textarea.value).toBe("");
+  });
+
+  it("ignores an empty /btw and prefixes the text with the btw button", () => {
+    const { container } = render(<Composer sessionId="s1" />);
+    const textarea = container.querySelector("textarea")!;
+    fireEvent.change(textarea, { target: { value: "/btw   " } });
+    fireEvent.click(screen.getAllByTitle(/Send message|Add to what/)[0]);
+    expect(mockSendToSession).not.toHaveBeenCalled();
+    fireEvent.change(textarea, { target: { value: "quanto manca?" } });
+    fireEvent.click(screen.getAllByRole("button", { name: "Side question" })[0]);
+    expect(textarea.value).toBe("/btw quanto manca?");
+    // Pressing it again does not add a second prefix.
+    fireEvent.click(screen.getAllByRole("button", { name: "Side question" })[0]);
+    expect(textarea.value).toBe("/btw quanto manca?");
+  });
+});
+
+/** The store mock keeps the side questions set on it before render. */
+function setupMockStoreKeep() {
+  const kept = mockStoreState.sideQuestions;
+  setupMockStore();
+  mockStoreState.sideQuestions = kept;
+}
 
 // ─── Send button disabled state ──────────────────────────────────────────────
 

@@ -20,7 +20,26 @@ export interface ChatSlice {
   promptSuggestions: Map<string, string[]>;
   setPromptSuggestions: (sessionId: string, suggestions: string[]) => void;
   clearPromptSuggestions: (sessionId: string) => void;
+
+  /** Side questions ("/btw") of each session, oldest first; not part of the conversation. */
+  sideQuestions: Map<string, SideQuestion[]>;
+  addSideQuestion: (sessionId: string, id: string, question: string) => void;
+  appendSideQuestionDelta: (sessionId: string, id: string, delta: string) => void;
+  finishSideQuestion: (sessionId: string, id: string, result: { answer?: string; error?: string }) => void;
+  clearSideQuestions: (sessionId: string) => void;
 }
+
+export interface SideQuestion {
+  id: string;
+  question: string;
+  /** The answer so far (streamed by Codex) or final. */
+  answer: string;
+  status: "pending" | "done" | "error";
+  error?: string;
+}
+
+/** Side questions kept per session (the oldest drop off). */
+const MAX_SIDE_QUESTIONS = 10;
 
 export const createChatSlice: StateCreator<AppState, [], [], ChatSlice> = (set) => ({
   messages: new Map(),
@@ -109,5 +128,42 @@ export const createChatSlice: StateCreator<AppState, [], [], ChatSlice> = (set) 
       const promptSuggestions = new Map(s.promptSuggestions);
       promptSuggestions.delete(sessionId);
       return { promptSuggestions };
+    }),
+
+  sideQuestions: new Map(),
+
+  addSideQuestion: (sessionId, id, question) =>
+    set((s) => {
+      const sideQuestions = new Map(s.sideQuestions);
+      const list = [...(sideQuestions.get(sessionId) ?? []), { id, question, answer: "", status: "pending" as const }];
+      sideQuestions.set(sessionId, list.slice(-MAX_SIDE_QUESTIONS));
+      return { sideQuestions };
+    }),
+
+  appendSideQuestionDelta: (sessionId, id, delta) =>
+    set((s) => {
+      const list = s.sideQuestions.get(sessionId);
+      if (!list?.some((q) => q.id === id && q.status === "pending")) return {};
+      const sideQuestions = new Map(s.sideQuestions);
+      sideQuestions.set(sessionId, list.map((q) => (q.id === id ? { ...q, answer: q.answer + delta } : q)));
+      return { sideQuestions };
+    }),
+
+  finishSideQuestion: (sessionId, id, result) =>
+    set((s) => {
+      const list = s.sideQuestions.get(sessionId);
+      if (!list?.some((q) => q.id === id)) return {};
+      const sideQuestions = new Map(s.sideQuestions);
+      sideQuestions.set(sessionId, list.map((q) => (q.id !== id ? q
+        : result.error ? { ...q, status: "error" as const, error: result.error }
+        : { ...q, status: "done" as const, answer: result.answer ?? q.answer })));
+      return { sideQuestions };
+    }),
+
+  clearSideQuestions: (sessionId) =>
+    set((s) => {
+      const sideQuestions = new Map(s.sideQuestions);
+      sideQuestions.delete(sessionId);
+      return { sideQuestions };
     }),
 });
