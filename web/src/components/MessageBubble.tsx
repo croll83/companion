@@ -165,13 +165,17 @@ export function MessageBubble({ message }: { message: ChatMessage }) {
         <div className="max-w-[85%] sm:max-w-[80%] px-3.5 sm:px-4 py-2.5 rounded-[16px] rounded-br-[6px] user-bubble-gradient text-cc-fg shadow-[0_1px_3px_rgba(0,0,0,0.04)]">
           {message.images && message.images.length > 0 && (
             <div className="flex gap-2 flex-wrap mb-2">
-              {message.images.map((img, i) => (
+              {message.images.map((img, i) => img.media_type.startsWith("image/") ? (
                 <img
                   key={i}
                   src={`data:${img.media_type};base64,${img.data}`}
                   alt="attachment"
                   className="max-w-[150px] sm:max-w-[200px] max-h-[120px] sm:max-h-[150px] rounded-xl object-cover border border-cc-border/30"
                 />
+              ) : (
+                <span key={i} className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-cc-border/40 bg-cc-bg/40 text-[12px]">
+                  📎 {img.name ?? img.media_type}
+                </span>
               ))}
             </div>
           )}

@@ -15,7 +15,7 @@ vi.mock("./paths.js", async () => {
 
 import {
   safeAttachmentName, attachmentNote, INLINE_IMAGE_TYPES, uploadsDir, saveAttachment,
-  storeMessageAttachments, removeSessionAttachments,
+  storeMessageAttachments, removeSessionAttachments, attachmentFile, base64Bytes,
 } from "./attachment-store.js";
 
 afterAll(() => { if (home.dir) rmSync(home.dir, { recursive: true, force: true }); });
@@ -153,6 +153,23 @@ describe("storeMessageAttachments / removeSessionAttachments", () => {
     removeSessionAttachments("hist-3");
     expect(() => readdirSync(uploadsDir("hist-3"))).toThrow();
     removeSessionAttachments("never-existed");
+  });
+});
+
+// The model reads non-inline attachments from disk: the copy already saved
+// for the chat history when there is one, else a new file.
+describe("attachmentFile / base64Bytes", () => {
+  it("measures base64 without decoding it", () => {
+    expect(base64Bytes(Buffer.from("hello").toString("base64"))).toBe(5);
+    expect(base64Bytes(Buffer.from("hell").toString("base64"))).toBe(4);
+    expect(base64Bytes(Buffer.from("hel").toString("base64"))).toBe(3);
+  });
+
+  it("reuses the saved copy, or saves one", () => {
+    expect(attachmentFile("af-1", { data: "aGk=", media_type: "text/plain", path: "/x/1700000000000-note.txt" }))
+      .toEqual({ path: "/x/1700000000000-note.txt", name: "note.txt", bytes: 2, mediaType: "text/plain" });
+    const saved = attachmentFile("af-2", { data: "aGk=", media_type: "text/plain", name: "n.txt" });
+    expect(readFileSync(saved.path, "utf-8")).toBe("hi");
   });
 });
 

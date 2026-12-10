@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi } from "vitest";
-import { MAX_IMAGE_BYTES, MAX_IMAGE_EDGE, prepareImageFile, readAttachments, readFileAsBase64, scaledSize, type ImageCodec } from "./image.js";
+import { ATTACHMENTS_MAX_BYTES, ATTACHMENT_MAX_BYTES, MAX_IMAGE_BYTES, MAX_IMAGE_EDGE, attachmentsBytes, prepareImageFile, readAttachments, readFileAsBase64, scaledSize, type ImageCodec } from "./image.js";
 
 describe("readFileAsBase64", () => {
   it("reads a text file and returns base64 + mediaType", async () => {
@@ -126,19 +126,35 @@ describe("prepareImageFile", () => {
 });
 
 describe("readAttachments", () => {
-  it("prepares images, keeps PDFs only when allowed, skips other files, names pasted ones", async () => {
+  // Any file goes now: images prepared, everything else as it is; a pasted
+  // file without name or type gets one. Sizes over the limits are left out
+  // and named, so the composer can say why.
+  it("prepares images, keeps any other file, names pasted ones", async () => {
     const { codec } = fakeCodec(4000, 3000);
     const files = [
       photo(10_000_000),
       new File(["%PDF"], "doc.pdf", { type: "application/pdf" }),
-      new File(["x"], "notes.txt", { type: "text/plain" }),
-      new File([new Uint8Array(10)], "", { type: "image/png" }),
+      new File(["x"], "notes.zip", { type: "application/zip" }),
+      new File(["y"], "", { type: "" }),
     ];
-    const withPdf = await readAttachments(files, { pdf: true, codec, fallbackName: () => "pasted-1.png" });
-    expect(withPdf.map((a) => [a.name, a.mediaType])).toEqual([["IMG_1234.jpg", "image/jpeg"], ["doc.pdf", "application/pdf"], ["pasted-1.png", "image/png"]]);
-    expect(withPdf[0].base64.length).toBeGreaterThan(600_000);
-    const noPdf = await readAttachments(files.slice(1, 3), { codec });
-    expect(noPdf).toEqual([]);
+    const { attachments, rejected } = await readAttachments(files, { codec, fallbackName: () => "pasted-1.bin" });
+    expect(attachments.map((a) => [a.name, a.mediaType])).toEqual([
+      ["IMG_1234.jpg", "image/jpeg"], ["doc.pdf", "application/pdf"], ["notes.zip", "application/zip"], ["pasted-1.bin", "application/octet-stream"],
+    ]);
+    expect(attachments[0].base64.length).toBeGreaterThan(600_000);
+    expect(rejected).toEqual([]);
+    expect(attachmentsBytes(attachments)).toBeGreaterThan(500_000);
+  });
+
+  it("leaves out a file over the per-file limit and what would pass the per-message limit", async () => {
+    const big = new File([new Uint8Array(ATTACHMENT_MAX_BYTES + 1)], "huge.zip", { type: "application/zip" });
+    const ok = new File([new Uint8Array(10)], "small.txt", { type: "text/plain" });
+    const r1 = await readAttachments([big, ok]);
+    expect(r1.attachments.map((a) => a.name)).toEqual(["small.txt"]);
+    expect(r1.rejected[0]).toMatch(/^huge\.zip \(30 MB: the limit is 30 MB per file\)$/);
+    const r2 = await readAttachments([ok], { alreadyBytes: ATTACHMENTS_MAX_BYTES });
+    expect(r2.attachments).toEqual([]);
+    expect(r2.rejected[0]).toMatch(/stop at 40 MB/);
   });
 });
 

@@ -20,7 +20,7 @@ export interface ChatMessage {
   role: "user" | "assistant" | "system";
   content: string;
   contentBlocks?: ContentBlock[];
-  images?: { media_type: string; data: string }[];
+  images?: { media_type: string; data: string; name?: string }[];
   /** Attachments saved on the server (user messages from the history): shown by path. */
   attachments?: { path: string; name: string; media_type: string }[];
   timestamp: number;

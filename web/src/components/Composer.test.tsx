@@ -23,16 +23,18 @@ const mockReadFileAsBase64 = vi.fn();
 const attachmentGate = vi.hoisted(() => ({ wait: null as Promise<void> | null }));
 vi.mock("../utils/image.js", () => ({
   readFileAsBase64: (...args: unknown[]) => mockReadFileAsBase64(...args),
-  readAttachments: async (files: File[], opts: { pdf?: boolean; fallbackName?: (f: File) => string } = {}) => {
+  readAttachments: async (files: File[], opts: { fallbackName?: (f: File) => string } = {}) => {
     if (attachmentGate.wait) await attachmentGate.wait;
-    const out: { name: string; base64: string; mediaType: string }[] = [];
+    const attachments: { name: string; base64: string; mediaType: string }[] = [];
+    const rejected: string[] = [];
     for (const f of files) {
-      if (!f.type.startsWith("image/") && !(opts.pdf && f.type === "application/pdf")) continue;
+      if (f.name.startsWith("huge")) { rejected.push(`${f.name} (too large)`); continue; }
       const { base64, mediaType } = await mockReadFileAsBase64(f);
-      out.push({ name: f.name || opts.fallbackName?.(f) || "image", base64, mediaType });
+      attachments.push({ name: f.name || opts.fallbackName?.(f) || "file", base64, mediaType });
     }
-    return out;
+    return { attachments, rejected };
   },
+  attachmentsBytes: () => 0,
 }));
 
 vi.mock("../ws.js", () => ({
@@ -1074,8 +1076,8 @@ describe("Composer toolbar interactions", () => {
     const { container } = render(<Composer sessionId="s1" />);
     const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
     const clickSpy = vi.spyOn(fileInput, "click");
-    // There are two upload image buttons (mobile + desktop); click the one titled "Upload image" (mobile)
-    const uploadBtn = screen.getByTitle("Upload image");
+    // Two attach buttons (mobile first, then desktop), both titled "Attach files" now that any file goes.
+    const uploadBtn = screen.getAllByTitle("Attach files")[0];
     fireEvent.click(uploadBtn);
     expect(clickSpy).toHaveBeenCalled();
   });
@@ -1085,16 +1087,17 @@ describe("Composer toolbar interactions", () => {
     const { container } = render(<Composer sessionId="s1" />);
     const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
     const clickSpy = vi.spyOn(fileInput, "click");
-    const attachBtn = screen.getByTitle("Attach image");
+    const attachBtn = screen.getAllByTitle("Attach files")[1];
     fireEvent.click(attachBtn);
     expect(clickSpy).toHaveBeenCalled();
   });
 
   it("accepts PDFs (not just images) on a Claude session", () => {
-    // The hidden file input must allow application/pdf so PDFs can be attached.
+    // The hidden file input must let PDFs through: it now has no type filter
+    // at all, so PDFs and any other file can be attached from desktop too.
     const { container } = render(<Composer sessionId="s1" />);
     const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
-    expect(fileInput.getAttribute("accept")).toContain("application/pdf");
+    expect(fileInput.hasAttribute("accept")).toBe(false);
   });
 
   it("waits for picked images to be prepared before sending", async () => {
@@ -1120,6 +1123,19 @@ describe("Composer toolbar interactions", () => {
       release();
       attachmentGate.wait = null;
     }
+  });
+
+  it("attaches any file as a chip, and says which ones were left out", async () => {
+    // Desktop used to offer images and PDFs only: now any file is attached
+    // (a chip with its name), and one over the limit is named in an alert.
+    mockReadFileAsBase64.mockResolvedValue({ base64: "zip64", mediaType: "application/zip" });
+    const { container } = render(<Composer sessionId="s1" />);
+    const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
+    expect(fileInput.getAttribute("accept")).toBeNull();
+    fireEvent.change(fileInput, { target: { files: [new File(["x"], "progetto.zip", { type: "application/zip" }), new File(["y"], "huge.mov", { type: "video/quicktime" })] } });
+    expect(await screen.findByText("progetto.zip")).toBeTruthy();
+    expect(screen.queryByAltText("progetto.zip")).toBeNull();
+    expect(screen.getByRole("alert").textContent).toContain("Not attached: huge.mov (too large)");
   });
 
   it("attaching a PDF adds a file chip with the filename", async () => {

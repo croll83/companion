@@ -10,7 +10,7 @@ import { UltracodeToggle } from "./UltracodeToggle.js";
 import { MentionMenu } from "./MentionMenu.js";
 import { useMentionMenu } from "../utils/use-mention-menu.js";
 
-import { readAttachments, type ImageAttachment } from "../utils/image.js";
+import { attachmentsBytes, readAttachments, type ImageAttachment } from "../utils/image.js";
 import { SideQuestionPanel, SIDE_QUESTION_PREFIX, sideQuestionText } from "./SideQuestionPanel.js";
 
 /** Stable reference to avoid infinite re-renders in Zustand selectors. */
@@ -26,6 +26,8 @@ export function Composer({ sessionId }: { sessionId: string }) {
   const [images, setImages] = useState<ImageAttachment[]>([]);
   // Picked or pasted images still being scaled down: sending waits for them.
   const [preparing, setPreparing] = useState(0);
+  // Files left out of the last pick (too large), said under the previews.
+  const [attachError, setAttachError] = useState("");
   const [slashMenuOpen, setSlashMenuOpen] = useState(false);
   const [slashMenuIndex, setSlashMenuIndex] = useState(0);
   const [savePromptOpen, setSavePromptOpen] = useState(false);
@@ -185,6 +187,7 @@ export function Composer({ sessionId }: { sessionId: string }) {
 
     setText("");
     setImages([]);
+    setAttachError("");
     setSlashMenuOpen(false);
     mention.setMentionMenuOpen(false);
 
@@ -271,15 +274,17 @@ export function Composer({ sessionId }: { sessionId: string }) {
     sendToSession(sessionId, { type: "interrupt" });
   }
 
-  /** Add picked or pasted files: images are scaled down first (utils/image.ts). */
+  /** Add picked or pasted files, any type: images are scaled down first (utils/image.ts). */
   async function addAttachments(files: File[]) {
     setPreparing((n) => n + 1);
+    setAttachError("");
     try {
-      const added = await readAttachments(files, {
-        pdf: true,
-        fallbackName: (f) => `pasted-${Date.now()}.${f.type === "application/pdf" ? "pdf" : f.type.split("/")[1]}`,
+      const { attachments, rejected } = await readAttachments(files, {
+        fallbackName: (f) => `pasted-${Date.now()}.${(f.type.split("/")[1] || "bin").replace(/[^\w]/g, "")}`,
+        alreadyBytes: attachmentsBytes(images),
       });
-      setImages((prev) => [...prev, ...added]);
+      setImages((prev) => [...prev, ...attachments]);
+      if (rejected.length) setAttachError(`Not attached: ${rejected.join("; ")}`);
     } finally {
       setPreparing((n) => n - 1);
     }
@@ -299,7 +304,7 @@ export function Composer({ sessionId }: { sessionId: string }) {
     const items = e.clipboardData?.items;
     if (!items) return;
     const files = Array.from(items)
-      .filter((item) => item.type.startsWith("image/") || item.type === "application/pdf")
+      .filter((item) => item.kind === "file")
       .map((item) => item.getAsFile())
       .filter((f): f is File => !!f);
     if (files.length === 0) return;
@@ -371,12 +376,15 @@ export function Composer({ sessionId }: { sessionId: string }) {
         {preparing > 0 && (
           <p role="status" className="mb-2 px-3 sm:px-0 text-[12px] text-cc-muted">Preparing images…</p>
         )}
-        {/* Attachment previews: image thumbnail, or a file chip for PDFs */}
+        {attachError && (
+          <p role="alert" className="mb-2 px-3 sm:px-0 text-[12px] text-cc-error">{attachError}</p>
+        )}
+        {/* Attachment previews: image thumbnail, or a file chip for any other file */}
         {images.length > 0 && (
           <div className="flex items-center gap-2 mb-2 px-3 sm:px-0 flex-wrap">
             {images.map((att, i) => (
               <div key={i} className="relative group">
-                {att.mediaType === "application/pdf" ? (
+                {!att.mediaType.startsWith("image/") ? (
                   <div
                     title={att.name}
                     className="h-12 max-w-[10rem] px-2 rounded-lg border border-cc-border bg-cc-bg flex items-center gap-1.5"
@@ -411,11 +419,11 @@ export function Composer({ sessionId }: { sessionId: string }) {
         <input
           ref={fileInputRef}
           type="file"
-          accept="image/*,application/pdf"
+          // Any file: images and PDFs go to the model inline, the rest as files it reads.
           multiple
           onChange={handleFileSelect}
           className="hidden"
-          aria-label="Attach images or PDFs"
+          aria-label="Attach files"
         />
 
         <SideQuestionPanel sessionId={sessionId} />
@@ -664,7 +672,7 @@ export function Composer({ sessionId }: { sessionId: string }) {
                   ? "text-cc-muted hover:text-cc-fg hover:bg-cc-hover cursor-pointer"
                   : "text-cc-muted opacity-30 cursor-not-allowed"
               }`}
-              title="Upload image"
+              title="Attach files"
             >
               <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="w-4 h-4">
                 <rect x="2" y="2" width="12" height="12" rx="2" />
@@ -742,7 +750,7 @@ export function Composer({ sessionId }: { sessionId: string }) {
                   ? "text-cc-muted hover:text-cc-fg hover:bg-cc-hover cursor-pointer"
                   : "text-cc-muted opacity-30 cursor-not-allowed"
               }`}
-              title="Attach image"
+              title="Attach files"
             >
               <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="w-4 h-4">
                 <path d="M8 3v10M3 8h10" strokeLinecap="round" />

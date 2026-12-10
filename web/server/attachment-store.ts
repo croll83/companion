@@ -101,3 +101,23 @@ export function removeSessionAttachments(sessionId: string): void {
   }
 }
 
+/** PDFs up to this size go to Claude inline (document block); larger ones by path. */
+export const INLINE_PDF_MAX_BYTES = 20 * 1024 * 1024;
+
+/** Decoded size of a base64 string. */
+export function base64Bytes(data: string): number {
+  const clean = data.replace(/\s+/g, "");
+  return Math.floor((clean.length * 3) / 4) - (clean.endsWith("==") ? 2 : clean.endsWith("=") ? 1 : 0);
+}
+
+/**
+ * The attachment as a file on disk for the model to read: the copy the bridge
+ * already saved for the chat history (`path`), else a new one.
+ */
+export function attachmentFile(sessionId: string, att: { data: string; media_type: string; name?: string; path?: string }): SavedAttachment {
+  if (att.path) {
+    return { path: att.path, name: att.name || basename(att.path).replace(/^\d+-/, ""), bytes: base64Bytes(att.data), mediaType: att.media_type };
+  }
+  return saveAttachment(sessionId, att);
+}
+

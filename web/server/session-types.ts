@@ -321,7 +321,8 @@ export type ContentBlock =
 
 /** Messages the browser sends to the bridge */
 export type BrowserOutgoingMessage =
-  | { type: "user_message"; content: string; session_id?: string; images?: { media_type: string; data: string; name?: string }[]; client_msg_id?: string }
+  /** `images` carries any attachment (base64); `path` is set by the bridge once it saved the file. */
+  | { type: "user_message"; content: string; session_id?: string; images?: { media_type: string; data: string; name?: string; path?: string }[]; client_msg_id?: string }
   | { type: "permission_response"; request_id: string; behavior: "allow" | "deny"; updated_input?: Record<string, unknown>; updated_permissions?: PermissionUpdate[]; message?: string; client_msg_id?: string }
   | { type: "session_focus" }
   | { type: "history_load_more"; before_index: number }
