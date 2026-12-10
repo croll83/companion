@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.12.2](https://github.com/croll83/companion/compare/the-companion-v1.12.1...the-companion-v1.12.2) (2026-12-10)
+
+
+### Bug Fixes
+
+* **codex:** know the notifications codex-cli 0.175 sends ([14fe6fe](https://github.com/croll83/companion/commit/14fe6fe98cba50aa873156306b7dc15705d1c4aa))
+* **codex:** know the notifications codex-cli 0.175 sends ([4540bc6](https://github.com/croll83/companion/commit/4540bc6e70c496a2e12b1730a3b3cfa91f39be03))
+
 ## [1.12.1](https://github.com/croll83/companion/compare/the-companion-v1.12.0...the-companion-v1.12.1) (2026-12-06)
 
 
