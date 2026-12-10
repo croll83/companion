@@ -74,6 +74,8 @@ export interface CompanionSettings {
    * it. Optional in fixtures; normalize() applies the default (on).
    */
   companionMcpEnabled?: boolean;
+  /** Claude Code's predicted next prompt after each turn (one more small model call per turn). */
+  promptSuggestionsEnabled?: boolean;
   /**
    * "Enable local LLM" (Settings → Providers): Claude Code sessions on a
    * local model through the Companion LLM proxy (docs/local-llm.md). Off by
@@ -118,6 +120,7 @@ let settings: CompanionSettings = {
   telegramSttModel: "",
   timeZone: "",
   companionMcpEnabled: true,
+  promptSuggestionsEnabled: true,
   updatedAt: 0,
 };
 
@@ -158,6 +161,7 @@ function normalize(raw: Partial<CompanionSettings> | null | undefined): Companio
         ? raw.timeZone.trim()
         : "",
     companionMcpEnabled: typeof raw?.companionMcpEnabled === "boolean" ? raw.companionMcpEnabled : true,
+    promptSuggestionsEnabled: typeof raw?.promptSuggestionsEnabled === "boolean" ? raw.promptSuggestionsEnabled : true,
     localLlmEnabled: raw?.localLlmEnabled === true,
     updatedAt: typeof raw?.updatedAt === "number" ? raw.updatedAt : 0,
   };
@@ -189,7 +193,7 @@ export function getSettings(): CompanionSettings {
 }
 
 export function updateSettings(
-  patch: Partial<Pick<CompanionSettings, "anthropicApiKey" | "anthropicModel" | "claudeCodeOAuthToken" | "openaiApiKey" | "onboardingCompleted" | "linearApiKey" | "linearAutoTransition" | "linearAutoTransitionStateId" | "linearAutoTransitionStateName" | "linearArchiveTransition" | "linearArchiveTransitionStateId" | "linearArchiveTransitionStateName" | "linearOAuthClientId" | "linearOAuthClientSecret" | "linearOAuthWebhookSecret" | "linearOAuthAccessToken" | "linearOAuthRefreshToken" | "aiValidationEnabled" | "aiValidationAutoApprove" | "aiValidationAutoDeny" | "publicUrl" | "updateChannel" | "cliBridgeMode" | "telegramBotToken" | "telegramSttUrl" | "telegramSttApiKey" | "telegramSttModel" | "timeZone" | "companionMcpEnabled" | "localLlmEnabled">>,
+  patch: Partial<Pick<CompanionSettings, "anthropicApiKey" | "anthropicModel" | "claudeCodeOAuthToken" | "openaiApiKey" | "onboardingCompleted" | "linearApiKey" | "linearAutoTransition" | "linearAutoTransitionStateId" | "linearAutoTransitionStateName" | "linearArchiveTransition" | "linearArchiveTransitionStateId" | "linearArchiveTransitionStateName" | "linearOAuthClientId" | "linearOAuthClientSecret" | "linearOAuthWebhookSecret" | "linearOAuthAccessToken" | "linearOAuthRefreshToken" | "aiValidationEnabled" | "aiValidationAutoApprove" | "aiValidationAutoDeny" | "publicUrl" | "updateChannel" | "cliBridgeMode" | "telegramBotToken" | "telegramSttUrl" | "telegramSttApiKey" | "telegramSttModel" | "timeZone" | "companionMcpEnabled" | "promptSuggestionsEnabled" | "localLlmEnabled">>,
 ): CompanionSettings {
   ensureLoaded();
   settings = normalize({
@@ -222,6 +226,7 @@ export function updateSettings(
     telegramSttModel: patch.telegramSttModel ?? settings.telegramSttModel,
     timeZone: patch.timeZone ?? settings.timeZone,
     companionMcpEnabled: patch.companionMcpEnabled ?? settings.companionMcpEnabled,
+    promptSuggestionsEnabled: patch.promptSuggestionsEnabled ?? settings.promptSuggestionsEnabled,
     localLlmEnabled: patch.localLlmEnabled ?? settings.localLlmEnabled,
     updatedAt: Date.now(),
   });

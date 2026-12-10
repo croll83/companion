@@ -145,6 +145,22 @@ describe("PUT /settings companionMcpEnabled", () => {
   });
 });
 
+describe("PUT /settings promptSuggestionsEnabled", () => {
+  // "Prompt suggestions": on by default (as in Claude Code's terminal), can be
+  // switched off (persisted, echoed, read back) and only accepts a boolean.
+  it("round-trips the switch and validates it", async () => {
+    expect((await (await app.request("/settings")).json()).promptSuggestionsEnabled).toBe(true);
+    const off = await putSettings({ promptSuggestionsEnabled: false });
+    expect(off.status).toBe(200);
+    expect((await off.json()).promptSuggestionsEnabled).toBe(false);
+    expect(JSON.parse(readFileSync(settingsPath, "utf-8")).promptSuggestionsEnabled).toBe(false);
+    const bad = await putSettings({ promptSuggestionsEnabled: "yes" });
+    expect(bad.status).toBe(400);
+    expect((await bad.json()).error).toBe("promptSuggestionsEnabled must be a boolean");
+    expect(getSettings().promptSuggestionsEnabled).toBe(false);
+  });
+});
+
 describe("PUT /settings localLlmEnabled", () => {
   // "Enable local LLM": off by default; turning it on checks the providers
   // at once (their badges), and only a boolean is accepted.

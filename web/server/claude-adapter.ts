@@ -1143,10 +1143,10 @@ export class ClaudeAdapter implements IBackendAdapter {
   // -- Prompt suggestions ----------------------------------------------------
 
   private handlePromptSuggestion(msg: CLIPromptSuggestionMessage): void {
-    this.browserMessageCb?.({
-      type: "prompt_suggestion",
-      suggestions: msg.suggestions,
-    } as BrowserIncomingMessage);
+    const suggestions = [...(msg.suggestions ?? []), ...(msg.suggestion ? [msg.suggestion] : [])]
+      .filter((x): x is string => typeof x === "string" && !!x.trim());
+    if (suggestions.length === 0) return;
+    this.browserMessageCb?.({ type: "prompt_suggestion", suggestions });
   }
 
   // -- Control response (for pending control requests like MCP status) --------

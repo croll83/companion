@@ -447,6 +447,7 @@ export interface AppSettings {
   timeZone: string;
   /** Give sessions the built-in `companion` MCP tools (wake-ups, agents). */
   companionMcpEnabled?: boolean;
+  promptSuggestionsEnabled?: boolean;
   /** "Enable local LLM": Claude Code sessions on a local model (off by default). */
   localLlmEnabled?: boolean;
 }
@@ -1852,6 +1853,7 @@ export const api = {
     telegramSttModel?: string;
     timeZone?: string;
     companionMcpEnabled?: boolean;
+  promptSuggestionsEnabled?: boolean;
     localLlmEnabled?: boolean;
   }) => put<AppSettings>("/settings", data),
   verifyAnthropicKey: (apiKey: string) =>

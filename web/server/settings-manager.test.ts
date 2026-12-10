@@ -65,6 +65,7 @@ describe("settings-manager", () => {
       cliBridgeMode: "loopback",
       timeZone: "",
       companionMcpEnabled: true,
+      promptSuggestionsEnabled: true,
       localLlmEnabled: false,
       updatedAt: 0,
     });
@@ -127,6 +128,7 @@ describe("settings-manager", () => {
       cliBridgeMode: "loopback",
       timeZone: "",
       companionMcpEnabled: true,
+      promptSuggestionsEnabled: true,
       localLlmEnabled: false,
       updatedAt: 123,
     });
@@ -213,6 +215,7 @@ describe("settings-manager", () => {
       cliBridgeMode: "loopback",
       timeZone: "",
       companionMcpEnabled: true,
+      promptSuggestionsEnabled: true,
       localLlmEnabled: false,
       updatedAt: 0,
     });
@@ -403,6 +406,18 @@ describe("settings-manager", () => {
     writeFileSync(settingsPath, JSON.stringify({ localLlmEnabled: "yes" }), "utf-8");
     _resetForTest(settingsPath);
     expect(getSettings().localLlmEnabled).toBe(false);
+  });
+
+  // Prompt suggestions: on by default (also for files written before the
+  // option existed); only a real boolean turns them off.
+  it("defaults prompt suggestions to on and persists turning them off", () => {
+    expect(getSettings().promptSuggestionsEnabled).toBe(true);
+    expect(updateSettings({ promptSuggestionsEnabled: false }).promptSuggestionsEnabled).toBe(false);
+    _resetForTest(settingsPath);
+    expect(getSettings().promptSuggestionsEnabled).toBe(false);
+    writeFileSync(settingsPath, JSON.stringify({ promptSuggestionsEnabled: "no" }), "utf-8");
+    _resetForTest(settingsPath);
+    expect(getSettings().promptSuggestionsEnabled).toBe(true);
   });
 
   // ── companionMcpEnabled ("Companion MCP tools for sessions") ─────────────

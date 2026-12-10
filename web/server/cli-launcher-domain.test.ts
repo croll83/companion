@@ -108,6 +108,7 @@ describe("legacy sessions spawn exactly as before", () => {
       "--permission-mode", "default",
       // Not a domain flag: every interactive session says Companion answers its prompts.
       "--permission-prompt-tool", "stdio",
+      "--prompt-suggestions",
       "--mcp-config", join(configDir(), "sess-1.json"),
       "--disallowedTools", "ScheduleWakeup,CronCreate,CronDelete,CronList",
       "-p", "",

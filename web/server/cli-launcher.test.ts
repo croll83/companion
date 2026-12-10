@@ -19,7 +19,7 @@ vi.mock("./path-resolver.js", () => ({ resolveBinary: mockResolveBinary, getEnri
 // exercised (see "cliBridgeMode fallback" below).
 type MockBridgeMode = "loopback" | "jsonHandoff" | "tlsLoopback";
 const mockGetSettings = vi.hoisted(() =>
-  vi.fn((): { cliBridgeMode?: MockBridgeMode } => ({ cliBridgeMode: "loopback" })),
+  vi.fn((): { cliBridgeMode?: MockBridgeMode; promptSuggestionsEnabled?: boolean } => ({ cliBridgeMode: "loopback" })),
 );
 vi.mock("./settings-manager.js", () => ({
   DEFAULT_ANTHROPIC_MODEL: "claude-sonnet-4-6",
@@ -333,6 +333,25 @@ describe("launch", () => {
     expect(run).toMatchObject({ agentId: "agent-1", agentName: "Nightly" });
     const [agent] = mockSpawn.mock.calls[1];
     expect(agent).not.toContain("--permission-prompt-tool");
+  });
+
+  // Prompt suggestions need --prompt-suggestions AND the env override (the
+  // CLI's own remote switch is off for many accounts; probed on 2.1.326).
+  // Never for agent runs, and not when switched off in Settings.
+  it("asks for prompt suggestions in interactive sessions when the setting is on", () => {
+    launcher.launch({ cwd: "/tmp" });
+    const [args, opts] = mockSpawn.mock.calls[0];
+    expect(args).toContain("--prompt-suggestions");
+    expect(opts.env.CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION).toBe("true");
+    launcher.launch({ cwd: "/tmp", agentId: "agent-1", agentName: "Nightly" });
+    const [agentArgs, agentOpts] = mockSpawn.mock.calls[1];
+    expect(agentArgs).not.toContain("--prompt-suggestions");
+    expect(agentOpts.env.CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION).toBeUndefined();
+    mockGetSettings.mockReturnValue({ cliBridgeMode: "loopback", promptSuggestionsEnabled: false });
+    launcher.launch({ cwd: "/tmp" });
+    const [offArgs, offOpts] = mockSpawn.mock.calls[2];
+    expect(offArgs).not.toContain("--prompt-suggestions");
+    expect(offOpts.env.CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION).toBeUndefined();
   });
 
   it("asks Codex for blocking questions in default mode, except for agent runs", () => {
