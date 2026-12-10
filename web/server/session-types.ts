@@ -339,7 +339,13 @@ export type BrowserOutgoingMessage =
   | { type: "set_ai_validation"; aiValidationEnabled?: boolean | null; aiValidationAutoApprove?: boolean | null; aiValidationAutoDeny?: boolean | null; client_msg_id?: string }
   | { type: "end_session"; reason?: string; client_msg_id?: string }
   | { type: "stop_task"; task_id: string; client_msg_id?: string }
-  | { type: "update_environment_variables"; variables: Record<string, string>; client_msg_id?: string };
+  | { type: "update_environment_variables"; variables: Record<string, string>; client_msg_id?: string }
+  /**
+   * A side question ("/btw"): answered from the session's context without
+   * entering the conversation or stopping a turn in progress. `history`: the
+   * earlier side questions of this view, for follow-ups (Claude only).
+   */
+  | { type: "side_question"; request_id: string; question: string; history?: { question: string; response: string }[]; client_msg_id?: string };
 
 /** Messages the bridge sends to the browser */
 export type BrowserIncomingMessageBase =
@@ -398,6 +404,10 @@ export type BrowserIncomingMessageBase =
   | { type: "mcp_auth"; serverName: string; authUrl?: string; done?: boolean; error?: string }
   | { type: "session_phase"; phase: SessionPhase; previousPhase: SessionPhase }
   | { type: "prompt_suggestion"; suggestions: string[] }
+  /** Part of a side question's answer, as it is written (Codex streams it). */
+  | { type: "side_question_delta"; request_id: string; delta: string }
+  /** A side question's answer, or why there is none. */
+  | { type: "side_question_result"; request_id: string; answer?: string; error?: string }
   | { type: "streamlined_text"; text: string }
   | { type: "streamlined_tool_use_summary"; tool_summary: string };
 

@@ -1282,6 +1282,16 @@ function handleParsedMessage(
       break;
     }
 
+    case "side_question_delta": {
+      store.appendSideQuestionDelta(sessionId, data.request_id, data.delta);
+      break;
+    }
+
+    case "side_question_result": {
+      store.finishSideQuestion(sessionId, data.request_id, { answer: data.answer, error: data.error });
+      break;
+    }
+
     case "prompt_suggestion": {
       const suggestions = (data as BrowserIncomingMessage & { type: "prompt_suggestion"; suggestions: string[] }).suggestions;
       store.setPromptSuggestions(sessionId, suggestions);

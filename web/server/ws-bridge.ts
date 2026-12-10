@@ -1589,6 +1589,17 @@ export class WsBridge {
     }
 
     // -- user_message: store in history before delegating to adapter ------
+    // A side question needs a live CLI: unlike a message it is not queued
+    // (nor does it relaunch the session), it is answered now or not at all.
+    if (msg.type === "side_question" && !session.backendAdapter?.isConnected()) {
+      this.broadcastToBrowsers(session, {
+        type: "side_question_result",
+        request_id: msg.request_id,
+        error: "The session is not running: send a message to start it, then ask again",
+      });
+      return;
+    }
+
     if (msg.type === "user_message") {
       session.lastUserActivityTs = Date.now();
       metricsCollector.recordTurnStarted(session.id);

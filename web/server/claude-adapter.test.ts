@@ -661,6 +661,27 @@ describe("send() — outgoing message translation", () => {
     })}\n`);
   }
 
+  // Side questions ("/btw") go to the CLI's side_question control request,
+  // which answers from the conversation without adding to it (probed on CLI
+  // 2.1.326: {response, synthetic}). Earlier ones go along as history.
+  it("side_question → asks the CLI and returns the answer", async () => {
+    adapter.send({ type: "side_question", request_id: "sq1", question: "Che colore?", history: [{ question: "q0", response: "r0" }, { question: 1 as unknown as string, response: "bad" }] });
+    const sent = getLastSent();
+    expect(sent.request).toEqual({ subtype: "side_question", question: "Che colore?", history: [{ question: "q0", response: "r0" }] });
+    answer(sent, { response: "Verde", synthetic: false });
+    await vi.waitFor(() => expect(browserMessageCb).toHaveBeenCalledWith({ type: "side_question_result", request_id: "sq1", answer: "Verde" }));
+  });
+
+  it("side_question without history, refused or empty → the reason", async () => {
+    adapter.send({ type: "side_question", request_id: "sq2", question: "x" });
+    expect(getLastSent().request).toEqual({ subtype: "side_question", question: "x" });
+    answer(getLastSent(), {}, "Session is shutting down");
+    await vi.waitFor(() => expect(browserMessageCb).toHaveBeenCalledWith({ type: "side_question_result", request_id: "sq2", error: "Session is shutting down" }));
+    adapter.send({ type: "side_question", request_id: "sq3", question: "y" });
+    answer(getLastSent(), { response: null });
+    await vi.waitFor(() => expect(browserMessageCb).toHaveBeenCalledWith({ type: "side_question_result", request_id: "sq3", error: "The CLI gave no answer" }));
+  });
+
   it("set_ultracode → applies, reads back, and reports the applied state", () => {
     adapter.send({ type: "set_ultracode", enabled: true });
     const apply = getLastSent();

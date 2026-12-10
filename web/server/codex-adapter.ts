@@ -169,6 +169,8 @@ const RPC_METHOD_TIMEOUTS: Record<string, number> = {
   "thread/resume": 30_000,
   // Copies the whole source rollout: give long conversations more time.
   "thread/fork": 60_000,
+  // A side question reads the whole thread before answering.
+  "thread/sample": 180_000,
 };
 
 // ─── Adapter Options ──────────────────────────────────────────────────────────
@@ -465,6 +467,10 @@ export class CodexAdapter implements IBackendAdapter {
   // State
   private threadId: string | null = null;
   private currentTurnId: string | null = null;
+  /** The latest turn of the thread (running or finished): a side question samples from it. */
+  private lastTurnId: string | null = null;
+  /** The side question being answered (thread/sample streams one at a time). */
+  private sideQuestionId: string | null = null;
   private connected = false;
   private initialized = false;
   private initFailed = false;
@@ -921,6 +927,9 @@ export class CodexAdapter implements IBackendAdapter {
       case "user_message":
         this.handleOutgoingUserMessage(msg);
         return true;
+      case "side_question":
+        void this.handleSideQuestion(msg);
+        return true;
       case "permission_response":
         this.handleOutgoingPermissionResponse(msg);
         return true;
@@ -1084,8 +1093,9 @@ export class CodexAdapter implements IBackendAdapter {
                 cwd: this.getExecutionCwd(),
                 approvalPolicy: this.mapApprovalPolicy(this.currentPermissionMode),
                 sandbox: this.options.sandbox || this.mapSandboxPolicy(this.currentPermissionMode),
-              }) as { thread: { id: string } };
+              }) as { thread: { id: string; turns?: { id?: string }[] } };
               this.threadId = resumeResult.thread.id;
+              this.lastTurnId = resumeResult.thread.turns?.at(-1)?.id ?? this.lastTurnId;
             } catch (resumeErr) {
               // If resume fails with a non-transient error (e.g. "no rollout found"),
               // fall back to starting a fresh thread instead of failing entirely.
@@ -1362,6 +1372,7 @@ export class CodexAdapter implements IBackendAdapter {
       const result = await this.transport.call("turn/start", turnParams) as { turn: { id: string } };
 
       this.currentTurnId = result.turn.id;
+      this.lastTurnId = result.turn.id;
       this.reconnectRetryCount = 0; // Reset on success
       this.overloadRetryCount = 0; // Reset overload budget on success
     } catch (err) {
@@ -1903,6 +1914,12 @@ export class CodexAdapter implements IBackendAdapter {
       // Context compaction — similar to codex/event/context_compacted.
       case "thread/compacted":
         break;
+      // Part of a side question's answer (thread/sample with stream: true).
+      case "thread/sample/textDelta":
+        if (this.sideQuestionId && typeof params.delta === "string") {
+          this.emit({ type: "side_question_delta", request_id: this.sideQuestionId, delta: params.delta });
+        }
+        break;
       // Informational: config or deprecation warnings from Codex runtime.
       case "configWarning":
       case "deprecationNotice":
@@ -2006,8 +2023,45 @@ export class CodexAdapter implements IBackendAdapter {
     }
   }
 
+  /**
+   * A side question ("/btw"): `thread/sample` answers from the thread's
+   * context without adding a turn, also while a turn runs, and streams the
+   * text (thread/sample/textDelta). Earlier side questions are put in the
+   * prompt, since thread/sample has no history of its own. Probed on
+   * codex-cli 0.175 (2026-12-10).
+   */
+  private async handleSideQuestion(msg: Extract<BrowserOutgoingMessage, { type: "side_question" }>): Promise<void> {
+    const reply = (r: { answer?: string; error?: string }) => this.emit({ type: "side_question_result", request_id: msg.request_id, ...r });
+    if (!this.threadId || !this.lastTurnId) {
+      reply({ error: "Ask a side question after the first answer of the session" });
+      return;
+    }
+    if (this.sideQuestionId) {
+      reply({ error: "Another side question is being answered: wait for it" });
+      return;
+    }
+    const earlier = (msg.history ?? []).slice(-5).map((h) => `Earlier side question: ${h.question}\nAnswer: ${h.response}`);
+    const prompt = [...earlier, earlier.length ? `Side question: ${msg.question}` : msg.question].join("\n\n");
+    this.sideQuestionId = msg.request_id;
+    try {
+      const result = await this.transport.call("thread/sample", {
+        threadId: this.threadId,
+        prompt,
+        expectedTurnId: this.lastTurnId,
+        allowInProgressTurn: true,
+        stream: true,
+      }) as { text?: string | null };
+      reply(result?.text?.trim() ? { answer: result.text } : { error: "No answer: the model tried to use a tool instead" });
+    } catch (err) {
+      reply({ error: err instanceof Error ? err.message : String(err) });
+    } finally {
+      if (this.sideQuestionId === msg.request_id) this.sideQuestionId = null;
+    }
+  }
+
   private handleTurnStarted(params: Record<string, unknown>): void {
     const turn = this.asRecord(params.turn);
+    if (typeof turn?.id === "string") this.lastTurnId = turn.id;
     const collab = this.asRecord(turn?.collaborationMode);
     const fromObject = collab?.mode;
     const fromFlat = turn?.collaborationModeKind;

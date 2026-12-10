@@ -234,6 +234,24 @@ describe("sendToSession", () => {
   });
 });
 
+describe("handleMessage: side questions", () => {
+  // Side question answers stream in (Codex) and finish; they go to the side
+  // question list, never to the conversation.
+  it("streams a side question's answer and finishes it, outside the conversation", () => {
+    wsModule.connectSession("s1");
+    fireMessage({ type: "session_init", session: makeSession("s1") });
+    useStore.getState().addSideQuestion("s1", "sq1", "Che colore?");
+    fireMessage({ type: "side_question_delta", request_id: "sq1", delta: "Ver" });
+    expect(useStore.getState().sideQuestions.get("s1")?.[0]).toMatchObject({ answer: "Ver", status: "pending" });
+    fireMessage({ type: "side_question_result", request_id: "sq1", answer: "Verde" });
+    expect(useStore.getState().sideQuestions.get("s1")?.[0]).toMatchObject({ answer: "Verde", status: "done" });
+    useStore.getState().addSideQuestion("s1", "sq2", "x");
+    fireMessage({ type: "side_question_result", request_id: "sq2", error: "not running" });
+    expect(useStore.getState().sideQuestions.get("s1")?.[1]).toMatchObject({ status: "error", error: "not running" });
+    expect(useStore.getState().messages.get("s1") ?? []).toHaveLength(0);
+  });
+});
+
 describe("handleMessage: user_message", () => {
   it("appends live user_message events from the server", () => {
     wsModule.connectSession("s1");

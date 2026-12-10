@@ -1586,6 +1586,86 @@ describe("CodexAdapter", () => {
     expect(allWritten).toContain('"cwd":"/workspace"');
   });
 
+  // ── Side questions ("/btw") ──────────────────────────────────────────────────
+
+  // thread/sample answers from the thread without adding a turn, also while a
+  // turn runs, and streams its text (probed on codex-cli 0.175). It needs the
+  // thread's latest turn: before the first answer there is nothing to sample.
+  it("answers a side question with thread/sample, streaming the text", async () => {
+    const mock = createMockProcess();
+    const adapter = new CodexAdapter(mock.proc as never, "test-session", { model: "gpt-6.2-sol", cwd: "/workspace" });
+    const msgs: any[] = [];
+    adapter.onBrowserMessage((m) => msgs.push(m));
+    await new Promise((r) => setTimeout(r, 50));
+    mock.stdout.push(JSON.stringify({ id: 1, result: { userAgent: "codex" } }) + "\n");
+    await new Promise((r) => setTimeout(r, 50));
+    mock.stdout.push(JSON.stringify({ id: 2, result: { thread: { id: "thr_1" } } }) + "\n");
+    await new Promise((r) => setTimeout(r, 50));
+
+    adapter.send({ type: "side_question", request_id: "early", question: "a?" });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(msgs).toContainEqual({ type: "side_question_result", request_id: "early", error: expect.stringContaining("after the first answer") });
+    expect(writtenRequests(mock).map((m) => m.method)).not.toContain("thread/sample");
+
+    adapter.send({ type: "user_message", content: "hello" });
+    await new Promise((r) => setTimeout(r, 50));
+    const turn = writtenRequests(mock).find((m) => m.method === "turn/start");
+    mock.stdout.push(JSON.stringify({ id: turn!.id, result: { turn: { id: "turn_1" } } }) + "\n");
+    await new Promise((r) => setTimeout(r, 50));
+
+    adapter.send({ type: "side_question", request_id: "sq1", question: "Che colore?", history: [{ question: "Prima?", response: "Sì" }] });
+    await new Promise((r) => setTimeout(r, 50));
+    const sample = writtenRequests(mock).find((m) => m.method === "thread/sample");
+    expect(sample?.params).toEqual({
+      threadId: "thr_1",
+      prompt: "Earlier side question: Prima?\nAnswer: Sì\n\nSide question: Che colore?",
+      expectedTurnId: "turn_1",
+      allowInProgressTurn: true,
+      stream: true,
+    });
+    // A second one while the first is answered is refused.
+    adapter.send({ type: "side_question", request_id: "sq-busy", question: "b?" });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(msgs).toContainEqual({ type: "side_question_result", request_id: "sq-busy", error: expect.stringContaining("wait for it") });
+
+    mock.stdout.push(JSON.stringify({ method: "thread/sample/textDelta", params: { requestId: sample!.id, delta: "Ver" } }) + "\n");
+    mock.stdout.push(JSON.stringify({ method: "thread/sample/textDelta", params: { requestId: sample!.id, delta: "de" } }) + "\n");
+    mock.stdout.push(JSON.stringify({ id: sample!.id, result: { text: "Verde", sourceTurnId: "turn_1" } }) + "\n");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(msgs.filter((m) => m.type === "side_question_delta").map((m) => m.delta)).toEqual(["Ver", "de"]);
+    expect(msgs).toContainEqual({ type: "side_question_result", request_id: "sq1", answer: "Verde" });
+    // No banner: the delta notification is handled, not drift.
+    expect(msgs.some((m) => m.type === "error")).toBe(false);
+
+    // A sample with no text (the model tried a tool) or an RPC error: the reason.
+    adapter.send({ type: "side_question", request_id: "sq2", question: "c?" });
+    await new Promise((r) => setTimeout(r, 50));
+    const s2 = writtenRequests(mock).filter((m) => m.method === "thread/sample").at(-1);
+    mock.stdout.push(JSON.stringify({ id: s2!.id, result: { text: null } }) + "\n");
+    await new Promise((r) => setTimeout(r, 50));
+    adapter.send({ type: "side_question", request_id: "sq3", question: "d?" });
+    await new Promise((r) => setTimeout(r, 50));
+    const s3 = writtenRequests(mock).filter((m) => m.method === "thread/sample").at(-1);
+    mock.stdout.push(JSON.stringify({ id: s3!.id, error: { code: -32000, message: "turn mismatch" } }) + "\n");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(msgs).toContainEqual({ type: "side_question_result", request_id: "sq2", error: expect.stringContaining("tried to use a tool") });
+    expect(msgs).toContainEqual({ type: "side_question_result", request_id: "sq3", error: expect.stringContaining("turn mismatch") });
+  });
+
+  // A resumed thread already has turns: the latest one is what a side question samples.
+  it("takes the latest turn of a resumed thread for side questions", async () => {
+    const mock = createMockProcess();
+    const adapter = new CodexAdapter(mock.proc as never, "test-session", { model: "gpt-6.2-sol", cwd: "/workspace", threadId: "thr_old" });
+    await new Promise((r) => setTimeout(r, 50));
+    mock.stdout.push(JSON.stringify({ id: 1, result: { userAgent: "codex" } }) + "\n");
+    await new Promise((r) => setTimeout(r, 50));
+    mock.stdout.push(JSON.stringify({ id: 2, result: { thread: { id: "thr_old", turns: [{ id: "t1" }, { id: "t9" }] } } }) + "\n");
+    await new Promise((r) => setTimeout(r, 50));
+    adapter.send({ type: "side_question", request_id: "sq", question: "q?" });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(writtenRequests(mock).find((m) => m.method === "thread/sample")?.params?.expectedTurnId).toBe("t9");
+  });
+
   // ── Fork (agent "fork" runs) ────────────────────────────────────────────────
 
   /** All JSON-RPC requests the adapter wrote, parsed. */
