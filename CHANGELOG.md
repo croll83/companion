@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.14.0](https://github.com/croll83/companion/compare/the-companion-v1.13.0...the-companion-v1.14.0) (2026-12-10)
+
+
+### Features
+
+* **chat:** side questions with /btw, for Claude and Codex ([0c5c0ed](https://github.com/croll83/companion/commit/0c5c0ed85256569e6b3c452dadbea2bf75c70252))
+* **chat:** side questions with /btw, for Claude and Codex ([ea2870b](https://github.com/croll83/companion/commit/ea2870b7e6a3bada3812b1e60aa89067262d230d))
+* **claude:** show prompt suggestions, with a switch in Settings ([a939b73](https://github.com/croll83/companion/commit/a939b730e7c454cab14f4961fadcfa6aad908e48))
+* **claude:** show prompt suggestions, with a switch in Settings ([e125993](https://github.com/croll83/companion/commit/e125993fa0e01e8268c48cba4e7ac9e311e368eb))
+
 ## [1.13.0](https://github.com/croll83/companion/compare/the-companion-v1.12.2...the-companion-v1.13.0) (2026-12-10)
 
 
