@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.15.0](https://github.com/croll83/companion/compare/the-companion-v1.14.0...the-companion-v1.15.0) (2026-12-10)
+
+
+### Features
+
+* **composer:** attach any file, from desktop as from mobile ([a3f6c04](https://github.com/croll83/companion/commit/a3f6c041f6598165ef1efa7c299f2f9557f9c5f8))
+* **composer:** attach any file, from desktop as from mobile ([ce7964b](https://github.com/croll83/companion/commit/ce7964b6b8571d715404e5be395a833dc94660e8))
+
 ## [1.14.0](https://github.com/croll83/companion/compare/the-companion-v1.13.0...the-companion-v1.14.0) (2026-12-10)
 
 
