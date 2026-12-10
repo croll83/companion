@@ -472,6 +472,30 @@ export interface ClaudeCliCheckResult {
  * subprocess-stream bug (oven-sh/bun#32743) that can drop live sessions.
  * `reason: "unknown"` means the version couldn't be parsed (reported ok=true).
  */
+/** GET /system/codex-cli (server/codex-cli-updater.ts CodexCliView). */
+export interface CodexCliUpdateRecord {
+  at: number;
+  from: string | null;
+  to: string | null;
+  ok: boolean;
+  error?: string;
+}
+
+export interface CodexCliView {
+  installed: string | null;
+  latest: string | null;
+  updateAvailable: boolean;
+  canUpdate: boolean;
+  manualCommand: string;
+  autoUpdate: boolean;
+  checking: boolean;
+  updating: boolean;
+  lastCheck?: { at: number; latest: string | null; error?: string };
+  lastUpdate?: CodexCliUpdateRecord;
+  /** What the installed CLI offers beyond what Companion was built against; null until read. */
+  news: { version: string; since: string; notifications: string[]; requests: string[]; clientRequests: string[] } | null;
+}
+
 export interface BunRuntimeCheckResult {
   version: string | null;
   minimum: string;
@@ -1842,6 +1866,10 @@ export const api = {
 
   // Bun runtime version check — drives the BunRuntimeAlert banner.
   getBunRuntimeCheck: () => get<BunRuntimeCheckResult>("/system/bun-runtime-check"),
+  getCodexCli: () => get<CodexCliView>("/system/codex-cli"),
+  setCodexAutoUpdate: (autoUpdate: boolean) => put<CodexCliView>("/system/codex-cli", { autoUpdate }),
+  checkCodexCli: () => post<CodexCliView>("/system/codex-cli/check", {}),
+  updateCodexCli: () => post<CodexCliView>("/system/codex-cli/update", {}),
 
   // Linear connections CRUD
   listLinearConnections: () =>

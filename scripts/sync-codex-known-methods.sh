@@ -18,7 +18,7 @@ echo "[sync] generating schema from: $VERSION"
 codex app-server generate-json-schema --out "$TMP" --experimental >/dev/null
 
 python3 - "$TMP" "$OUT" "$VERSION" <<'PY'
-import json, sys, os, datetime
+import json, sys, os, datetime, re
 tmp, out, version = sys.argv[1], sys.argv[2], sys.argv[3]
 
 def methods(bundle_path, defname):
@@ -40,6 +40,9 @@ b1 = os.path.join(tmp, "codex_app_server_protocol.schemas.json")
 b2 = os.path.join(tmp, "codex_app_server_protocol.v2.schemas.json")
 notifs = sorted(set(methods(b1, "ServerNotification")) | set(methods(b2, "ServerNotification")))
 reqs = sorted(set(methods(b1, "ServerRequest")) | set(methods(b2, "ServerRequest")))
+m = re.search(r"(\d+\.\d+\.\d+)", version)
+known_version = m.group(1) if m else ""
+client = sorted(set(methods(b1, "ClientRequest")) | set(methods(b2, "ClientRequest")))
 if not notifs or not reqs:
     raise SystemExit(f"refusing to write an empty list (notifications={len(notifs)}, requests={len(reqs)})")
 
@@ -60,8 +63,12 @@ with open(out, "w") as f:
 // Generated:  {datetime.datetime.now().strftime("%Y-%m-%d")}
 
 ''')
+    f.write("/** The CLI version these lists come from: what Companion was built and reviewed against. */\n")
+    f.write(f'export const CODEX_KNOWN_VERSION = "{known_version}";\n\n')
     f.write(block("CODEX_SERVER_NOTIFICATIONS", notifs, "server -> client notifications (no response expected)"))
     f.write("\n")
     f.write(block("CODEX_SERVER_REQUESTS", reqs, "server -> client requests (a response IS expected)"))
-print(f"[sync] wrote {out}: {len(notifs)} notifications, {len(reqs)} requests")
+    f.write("\n")
+    f.write(block("CODEX_CLIENT_REQUESTS", client, "client -> server requests the CLI accepts (what Companion could call)"))
+print(f"[sync] wrote {out}: {len(notifs)} notifications, {len(reqs)} requests, {len(client)} client requests")
 PY

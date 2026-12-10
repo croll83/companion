@@ -81,6 +81,8 @@ const mockTelemetry = {
 vi.mock("../api.js", () => ({
   api: {
     getSettings: (...args: unknown[]) => mockApi.getSettings(...args),
+    // The Codex CLI panel (Updates section) loads its own view: tested in CodexCliSettings.test.tsx.
+    getCodexCli: async () => ({ installed: "0.175.0", latest: "0.175.0", updateAvailable: false, canUpdate: true, manualCommand: "codex update", autoUpdate: true, checking: false, updating: false, news: null }),
     updateSettings: (...args: unknown[]) => mockApi.updateSettings(...args),
     forceCheckForUpdate: (...args: unknown[]) => mockApi.forceCheckForUpdate(...args),
     triggerUpdate: (...args: unknown[]) => mockApi.triggerUpdate(...args),

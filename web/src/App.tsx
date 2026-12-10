@@ -13,6 +13,7 @@ import { TaskPanel } from "./components/TaskPanel.js";
 import { DiffPanel } from "./components/DiffPanel.js";
 import { UpdateBanner } from "./components/UpdateBanner.js";
 import { BunRuntimeAlert } from "./components/BunRuntimeAlert.js";
+import { CodexCliNotice } from "./components/CodexCliNotice.js";
 import { SessionLaunchOverlay } from "./components/SessionLaunchOverlay.js";
 import { UpdateOverlay } from "./components/UpdateOverlay.js";
 import { OnboardingModal } from "./components/OnboardingModal.js";
@@ -224,6 +225,8 @@ export default function App() {
         <UpdateBanner />
         {/* Bun < 1.4 can drop live sessions; app-wide (affects Claude and Codex). */}
         <BunRuntimeAlert />
+        {/* The Codex CLI never updates itself under Companion: updated, failed or behind. */}
+        <CodexCliNotice />
         <div className="flex-1 overflow-hidden relative">
           {isSettingsPage && (
             <div className="absolute inset-0">
