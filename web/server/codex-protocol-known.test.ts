@@ -14,6 +14,15 @@ describe("codex known-method lists", () => {
       "thread/goal/cleared",
       "thread/settings/updated",
       "remoteControl/status/changed",
+      // Added by codex-cli 0.175 (list regenerated 2026-12-10): the first one
+      // raised the drift banner on every GPT-6.2 turn.
+      "thread/readState/changed",
+      "thread/section/changed",
+      "thread/attachment/updated",
+      "thread/prediction/updated",
+      "thread/sample/textDelta",
+      "thread/search/partial",
+      "account/gatewayOAuth/changed",
     ]) {
       expect(isKnownServerNotification(m), m).toBe(true);
     }
