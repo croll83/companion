@@ -4,7 +4,7 @@ import { useStore } from "../store.js";
 import { getTelemetryPreferenceEnabled, setTelemetryPreferenceEnabled } from "../analytics.js";
 import { navigateToSession, navigateHome } from "../utils/routing.js";
 import { getDeviceTimeZone, listTimeZones } from "../utils/message-time.js";
-import { CompanionMcpToggle } from "./CompanionMcpToggle.js";
+import { CompanionMcpToggle, PromptSuggestionsToggle } from "./CompanionMcpToggle.js";
 import { LocalLlmSettings } from "./LocalLlmSettings.js";
 import { TelegramVoiceSettings, type TelegramVoiceValues } from "./TelegramVoiceSettings.js";
 import { CodexCliSettings } from "./CodexCliSettings.js";
@@ -76,6 +76,7 @@ export function SettingsPage({ embedded = false }: SettingsPageProps) {
   const [timeZone, setTimeZone] = useState("");
   const [timeZoneError, setTimeZoneError] = useState("");
   const [companionMcpEnabled, setCompanionMcpEnabled] = useState(true);
+  const [promptSuggestionsEnabled, setPromptSuggestionsEnabled] = useState(true);
   const [localLlmEnabled, setLocalLlmEnabled] = useState(false);
   const [activeSection, setActiveSection] = useState<CategoryId>("general");
   const [apiKeyFocused, setApiKeyFocused] = useState(false);
@@ -179,6 +180,7 @@ export function SettingsPage({ embedded = false }: SettingsPageProps) {
           useStore.getState().setTimeZone(s.timeZone);
         }
         if (typeof s.companionMcpEnabled === "boolean") setCompanionMcpEnabled(s.companionMcpEnabled);
+        if (typeof s.promptSuggestionsEnabled === "boolean") setPromptSuggestionsEnabled(s.promptSuggestionsEnabled);
         setLocalLlmEnabled(s.localLlmEnabled === true);
       })
       .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
@@ -395,6 +397,7 @@ export function SettingsPage({ embedded = false }: SettingsPageProps) {
                 <TimeZoneSelect value={timeZone} error={timeZoneError} onChange={onTimeZoneChange} />
 
                 <CompanionMcpToggle enabled={companionMcpEnabled} onChange={setCompanionMcpEnabled} />
+                <PromptSuggestionsToggle enabled={promptSuggestionsEnabled} onChange={setPromptSuggestionsEnabled} />
 
                 <div className="pt-3 border-t border-cc-border">
                   <div className="flex items-center justify-between">

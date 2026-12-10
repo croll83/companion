@@ -1541,6 +1541,7 @@ describe("GET /api/settings", () => {
       telegramSttApiKeyConfigured: false,
       timeZone: "",
       companionMcpEnabled: true,
+      promptSuggestionsEnabled: true,
       localLlmEnabled: false,
     });
   });
@@ -1606,6 +1607,7 @@ describe("GET /api/settings", () => {
       telegramSttApiKeyConfigured: false,
       timeZone: "",
       companionMcpEnabled: true,
+      promptSuggestionsEnabled: true,
       localLlmEnabled: false,
     });
   });
@@ -1747,6 +1749,7 @@ describe("PUT /api/settings", () => {
       telegramSttApiKeyConfigured: false,
       timeZone: "",
       companionMcpEnabled: true,
+      promptSuggestionsEnabled: true,
       localLlmEnabled: false,
     });
   });

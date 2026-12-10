@@ -1005,6 +1005,13 @@ export class CliLauncher {
     if (!info.agentId) {
       args.push("--permission-prompt-tool", "stdio");
     }
+    // The predicted next prompt after each turn (shown as a chip above the
+    // composer). The CLI sends it only with --prompt-suggestions AND when its
+    // own remote switch allows it, which is off for many accounts (probed on
+    // CLI 2.1.326): CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=true overrides that.
+    // Not for agent runs: nobody reads the suggestion there.
+    const promptSuggestions = !info.agentId && getSettings().promptSuggestionsEnabled !== false;
+    if (promptSuggestions) args.push("--prompt-suggestions");
     if (options.allowedTools) {
       for (const tool of options.allowedTools) {
         args.push("--allowedTools", tool);
@@ -1061,6 +1068,7 @@ export class CliLauncher {
       // idle | running | requires_action) instead of Companion inferring it.
       // Off by default in the CLI; see session-work.ts for how it is used.
       CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: "1",
+      ...(promptSuggestions ? { CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: "true" } : {}),
       ...domainSpawn?.env,
       ...options.env,
       // Last, so no profile, request env or settings token can put an

@@ -42,6 +42,7 @@ function settingsView(settings: ReturnType<typeof getSettings>, connections: Ret
     telegramSttApiKeyConfigured: !!settings.telegramSttApiKey.trim(),
     timeZone: settings.timeZone ?? "",
     companionMcpEnabled: settings.companionMcpEnabled !== false,
+    promptSuggestionsEnabled: settings.promptSuggestionsEnabled !== false,
     localLlmEnabled: settings.localLlmEnabled === true,
   };
 }
@@ -138,6 +139,9 @@ export function registerSettingsRoutes(api: Hono, hooks: SettingsRouteHooks = {}
     if (body.companionMcpEnabled !== undefined && typeof body.companionMcpEnabled !== "boolean") {
       return c.json({ error: "companionMcpEnabled must be a boolean" }, 400);
     }
+    if (body.promptSuggestionsEnabled !== undefined && typeof body.promptSuggestionsEnabled !== "boolean") {
+      return c.json({ error: "promptSuggestionsEnabled must be a boolean" }, 400);
+    }
     if (body.localLlmEnabled !== undefined && typeof body.localLlmEnabled !== "boolean") {
       return c.json({ error: "localLlmEnabled must be a boolean" }, 400);
     }
@@ -167,6 +171,7 @@ export function registerSettingsRoutes(api: Hono, hooks: SettingsRouteHooks = {}
       || body.telegramSttUrl !== undefined || body.telegramSttApiKey !== undefined || body.telegramSttModel !== undefined
       || body.timeZone !== undefined
       || body.companionMcpEnabled !== undefined
+      || body.promptSuggestionsEnabled !== undefined
       || body.localLlmEnabled !== undefined;
     if (!hasAnyField) {
       return c.json({ error: "At least one settings field is required" }, 400);
@@ -274,6 +279,7 @@ export function registerSettingsRoutes(api: Hono, hooks: SettingsRouteHooks = {}
         typeof body.companionMcpEnabled === "boolean"
           ? body.companionMcpEnabled
           : undefined,
+      promptSuggestionsEnabled: typeof body.promptSuggestionsEnabled === "boolean" ? body.promptSuggestionsEnabled : undefined,
       localLlmEnabled: typeof body.localLlmEnabled === "boolean" ? body.localLlmEnabled : undefined,
     });
     // Turned on: check the providers now rather than at the next 30 s tick.

@@ -1488,6 +1488,16 @@ describe("prompt_suggestion", () => {
     expect(emitted.type).toBe("prompt_suggestion");
     expect(emitted.suggestions).toEqual(["Fix the bug", "Add tests"]);
   });
+
+  // Current CLIs send ONE `suggestion` (verified on 2.1.326): before this the
+  // browser got `suggestions: undefined` and never showed a chip.
+  it("forwards the single `suggestion` of current CLIs, and drops empty ones", () => {
+    adapter.handleRawMessage(JSON.stringify({ type: "prompt_suggestion", suggestion: "crea il file Python", session_id: "s1", uuid: "u4" }));
+    expect(browserMessageCb).toHaveBeenCalledWith({ type: "prompt_suggestion", suggestions: ["crea il file Python"] });
+    browserMessageCb.mockClear();
+    adapter.handleRawMessage(JSON.stringify({ type: "prompt_suggestion", suggestion: "  ", session_id: "s1", uuid: "u5" }));
+    expect(browserMessageCb).not.toHaveBeenCalled();
+  });
 });
 
 // ─── stdio attach-input self-heal ───────────────────────────────────────────

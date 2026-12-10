@@ -279,10 +279,14 @@ export interface CLIStreamlinedToolUseSummaryMessage {
   uuid: string;
 }
 
-/** Predicted next user prompts (enabled via promptSuggestions in initialize). */
+/**
+ * The predicted next user prompt (with --prompt-suggestions). Current CLIs send
+ * one `suggestion` (verified on 2.1.326); `suggestions` is the older shape.
+ */
 export interface CLIPromptSuggestionMessage {
   type: "prompt_suggestion";
-  suggestions: string[];
+  suggestion?: string;
+  suggestions?: string[];
   session_id: string;
   uuid: string;
 }
