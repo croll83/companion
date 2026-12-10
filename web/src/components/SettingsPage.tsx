@@ -7,6 +7,7 @@ import { getDeviceTimeZone, listTimeZones } from "../utils/message-time.js";
 import { CompanionMcpToggle } from "./CompanionMcpToggle.js";
 import { LocalLlmSettings } from "./LocalLlmSettings.js";
 import { TelegramVoiceSettings, type TelegramVoiceValues } from "./TelegramVoiceSettings.js";
+import { CodexCliSettings } from "./CodexCliSettings.js";
 import { DEFAULT_CLI_BRIDGE_MODE, isCliBridgeMode, type CliBridgeMode } from "../../server/cli-bridge-mode.js";
 
 interface SettingsPageProps {
@@ -1163,6 +1164,7 @@ export function SettingsPage({ embedded = false }: SettingsPageProps) {
                   )}
                 </div>
               </div>
+              <CodexCliSettings />
             </section>
 
             {/* Telemetry */}

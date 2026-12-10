@@ -12,8 +12,10 @@
  *   - NOT known                         → real drift: Codex gained something
  *                                         after our snapshot; worth telling the user.
  *
- * The method lists are generated from the installed CLI's own schema — see
- * `scripts/sync-codex-known-methods.sh`.
+ * Two sources: the list committed with Companion (generated from the CLI it
+ * was built against, see `scripts/sync-codex-known-methods.sh`), and the one
+ * read at runtime from the CLI actually installed (codex-protocol-runtime.ts),
+ * so updating Codex does not turn every new notification into a red banner.
  */
 import {
   CODEX_SERVER_NOTIFICATIONS,
@@ -23,14 +25,21 @@ import {
 const NOTIFICATIONS = new Set(CODEX_SERVER_NOTIFICATIONS);
 const REQUESTS = new Set(CODEX_SERVER_REQUESTS);
 
-/** A server -> client notification the generated schema declares. */
-export function isKnownServerNotification(method: string): boolean {
-  return NOTIFICATIONS.has(method);
+/** Methods the installed CLI declares (set by codex-protocol-runtime.ts). */
+let runtime: { notifications: Set<string>; requests: Set<string> } = { notifications: new Set(), requests: new Set() };
+
+export function setRuntimeKnownMethods(methods: { notifications: readonly string[]; requests: readonly string[] }): void {
+  runtime = { notifications: new Set(methods.notifications), requests: new Set(methods.requests) };
 }
 
-/** A server -> client request the generated schema declares. */
+/** A server -> client notification the committed or the installed schema declares. */
+export function isKnownServerNotification(method: string): boolean {
+  return NOTIFICATIONS.has(method) || runtime.notifications.has(method);
+}
+
+/** A server -> client request the committed or the installed schema declares. */
 export function isKnownServerRequest(method: string): boolean {
-  return REQUESTS.has(method);
+  return REQUESTS.has(method) || runtime.requests.has(method);
 }
 
 /** Counts, for the compatibility tests (a truncated generation must not pass). */

@@ -24,6 +24,7 @@ import {
 import { refreshServiceDefinition } from "../service.js";
 import { checkHostsEntry } from "../hosts-check.js";
 import { checkClaudeCli } from "../claude-cli-check.js";
+import { getCodexCliUpdater } from "../codex-cli-updater.js";
 import { checkBunRuntime } from "../bun-runtime-check.js";
 import { TLS_BRIDGE_HOSTNAME } from "../tls-manager.js";
 import { deliverUserMessage } from "../session-delivery.js";
@@ -330,6 +331,34 @@ export function registerSystemRoutes(
   // Bun itself. `isServiceMode` lets the banner suggest `the-companion restart`.
   api.get("/system/bun-runtime-check", (c) => {
     return c.json({ ...checkBunRuntime(), isServiceMode: getUpdateState().isServiceMode });
+  });
+
+  // Codex CLI version, auto-update switch, last check/update and what the
+  // installed CLI offers that Companion does not use yet (codex-cli-updater.ts).
+  const codexCli = () => getCodexCliUpdater();
+  api.get("/system/codex-cli", (c) => {
+    const u = codexCli();
+    return u ? c.json(u.view()) : c.json({ error: "Codex CLI updates are not available on this server" }, 503);
+  });
+  api.put("/system/codex-cli", async (c) => {
+    const u = codexCli();
+    if (!u) return c.json({ error: "Codex CLI updates are not available on this server" }, 503);
+    const body = (await c.req.json().catch(() => ({}))) as { autoUpdate?: unknown };
+    if (typeof body.autoUpdate !== "boolean") return c.json({ error: "autoUpdate must be true or false" }, 400);
+    return c.json(u.setAutoUpdate(body.autoUpdate));
+  });
+  api.post("/system/codex-cli/check", async (c) => {
+    const u = codexCli();
+    return u ? c.json(await u.check()) : c.json({ error: "Codex CLI updates are not available on this server" }, 503);
+  });
+  api.post("/system/codex-cli/update", async (c) => {
+    const u = codexCli();
+    if (!u) return c.json({ error: "Codex CLI updates are not available on this server" }, 503);
+    try {
+      return c.json(await u.update());
+    } catch (err) {
+      return c.json({ error: err instanceof Error ? err.message : String(err) }, 409);
+    }
   });
 
   // Works for dead sessions too: the message is queued and the CLI relaunched

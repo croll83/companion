@@ -48,6 +48,15 @@ vi.mock("../bun-runtime-check.js", () => ({
   checkBunRuntime: mockCheckBunRuntime,
 }));
 
+// The Codex CLI updater is replaced by a fake service (its logic is tested in
+// codex-cli-updater.test.ts); here only the routes' wiring and errors.
+const mockCodexCli = vi.hoisted(() => ({
+  service: undefined as undefined | {
+    view: ReturnType<typeof vi.fn>; setAutoUpdate: ReturnType<typeof vi.fn>; check: ReturnType<typeof vi.fn>; update: ReturnType<typeof vi.fn>;
+  },
+}));
+vi.mock("../codex-cli-updater.js", () => ({ getCodexCliUpdater: () => mockCodexCli.service }));
+
 // ─── Mock tls-manager (constant only) ──────────────────────────────────────
 vi.mock("../tls-manager.js", () => ({
   TLS_BRIDGE_HOSTNAME: "beacon.claude-ai.staging.ant.dev",
@@ -919,3 +928,48 @@ describe("GET /api/system/bun-runtime-check", () => {
     expect(json.isServiceMode).toBe(true);
   });
 });
+
+// ═══════════════════════════════════════════════════════════════════════════
+// /api/system/codex-cli
+// ═══════════════════════════════════════════════════════════════════════════
+
+describe("/api/system/codex-cli", () => {
+  const view = { installed: "0.175.0", latest: "0.176.0", updateAvailable: true, canUpdate: true, autoUpdate: true };
+
+  it("answers 503 when the server has no updater", async () => {
+    mockCodexCli.service = undefined;
+    for (const [method, path] of [["GET", ""], ["PUT", ""], ["POST", "/check"], ["POST", "/update"]]) {
+      const res = await app.request(`/api/system/codex-cli${path}`, { method, headers: { "Content-Type": "application/json" }, body: method === "GET" ? undefined : "{}" });
+      expect(res.status).toBe(503);
+    }
+  });
+
+  // The settings panel reads the view, flips the switch, checks and updates.
+  it("returns the view, sets auto-update, checks and updates", async () => {
+    mockCodexCli.service = {
+      view: vi.fn(() => view),
+      setAutoUpdate: vi.fn((on: boolean) => ({ ...view, autoUpdate: on })),
+      check: vi.fn(async () => view),
+      update: vi.fn(async () => ({ ...view, installed: "0.176.0", updateAvailable: false })),
+    };
+    expect(await (await app.request("/api/system/codex-cli")).json()).toEqual(view);
+    const bad = await app.request("/api/system/codex-cli", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ autoUpdate: "yes" }) });
+    expect(bad.status).toBe(400);
+    const put = await app.request("/api/system/codex-cli", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ autoUpdate: false }) });
+    expect((await put.json()).autoUpdate).toBe(false);
+    expect(await (await app.request("/api/system/codex-cli/check", { method: "POST" })).json()).toEqual(view);
+    expect((await (await app.request("/api/system/codex-cli/update", { method: "POST" })).json()).installed).toBe("0.176.0");
+  });
+
+  // An npm install cannot be updated by Companion: the reason comes back as 409.
+  it("answers 409 with the reason when the update is refused", async () => {
+    mockCodexCli.service = {
+      view: vi.fn(() => view), setAutoUpdate: vi.fn(), check: vi.fn(),
+      update: vi.fn(async () => { throw new Error("This Codex install is not the standalone one"); }),
+    };
+    const res = await app.request("/api/system/codex-cli/update", { method: "POST" });
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toMatch(/not the standalone one/);
+  });
+});
+
