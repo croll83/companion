@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.17.0](https://github.com/croll83/companion/compare/the-companion-v1.16.0...the-companion-v1.17.0) (2026-12-11)
+
+
+### Features
+
+* **chat:** tap to copy inline code, Copy in file preview, Quote selected text ([935f291](https://github.com/croll83/companion/commit/935f291f4ff3946e17eadad78cf58fc94ac6e027))
+* **chat:** tap to copy inline code, Copy in file preview, Quote selected text ([827f81a](https://github.com/croll83/companion/commit/827f81a8302256062a1272c8db0fab195dbd8e38))
+
+
+### Bug Fixes
+
+* **chat:** Quote button out of the drag's way, aligned quote colors, safer inline copy ([920a9b7](https://github.com/croll83/companion/commit/920a9b7cdf396f2d85a45e6c9721a4ccac9441fa))
+* **mcp:** answer MCP elicitations, per server, instead of hanging ([bbfa68a](https://github.com/croll83/companion/commit/bbfa68a464ef2b1ccb98c8dba13deafd12fb146c))
+* **mcp:** answer MCP elicitations, per server, instead of hanging ([65121c8](https://github.com/croll83/companion/commit/65121c83361228f79024b84ffd5a016f6530d679))
+
 ## [1.16.0](https://github.com/croll83/companion/compare/the-companion-v1.15.0...the-companion-v1.16.0) (2026-12-11)
 
 
