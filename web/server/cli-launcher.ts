@@ -1068,7 +1068,8 @@ export class CliLauncher {
       // idle | running | requires_action) instead of Companion inferring it.
       // Off by default in the CLI; see session-work.ts for how it is used.
       CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: "1",
-      ...(promptSuggestions ? { CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: "true" } : {}),
+      // Set or removed explicitly: an inherited value must not beat the switch.
+      CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: promptSuggestions ? "true" : undefined,
       ...domainSpawn?.env,
       ...options.env,
       // Last, so no profile, request env or settings token can put an

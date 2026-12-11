@@ -6,11 +6,11 @@
 // apart from "genuinely outside the protocol we know" — only the latter is real
 // drift worth alarming the user about.
 //
-// Source CLI: codex-cli 0.175.0
-// Generated:  2026-12-10
+// Source CLI: codex-cli 0.177.1
+// Generated:  2026-12-11
 
 /** The CLI version these lists come from: what Companion was built and reviewed against. */
-export const CODEX_KNOWN_VERSION = "0.175.0";
+export const CODEX_KNOWN_VERSION = "0.177.1";
 
 /** server -> client notifications (no response expected) */
 export const CODEX_SERVER_NOTIFICATIONS: readonly string[] = [
@@ -167,6 +167,7 @@ export const CODEX_CLIENT_REQUESTS: readonly string[] = [
   "feedback/upload",
   "fs/copy",
   "fs/createDirectory",
+  "fs/createUniqueDirectory",
   "fs/getMetadata",
   "fs/readDirectory",
   "fs/readFile",
@@ -247,6 +248,7 @@ export const CODEX_CLIENT_REQUESTS: readonly string[] = [
   "thread/compact/start",
   "thread/decrement_elicitation",
   "thread/delete",
+  "thread/environment/attach",
   "thread/fork",
   "thread/goal/clear",
   "thread/goal/get",
@@ -260,6 +262,7 @@ export const CODEX_CLIENT_REQUESTS: readonly string[] = [
   "thread/loaded/list",
   "thread/memory/read",
   "thread/memoryMode/set",
+  "thread/metadata/list",
   "thread/metadata/update",
   "thread/name/set",
   "thread/prediction/request",

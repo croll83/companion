@@ -339,6 +339,8 @@ describe("launch", () => {
   // CLI's own remote switch is off for many accounts; probed on 2.1.326).
   // Never for agent runs, and not when switched off in Settings.
   it("asks for prompt suggestions in interactive sessions when the setting is on", () => {
+    // An inherited value (a parent session started with suggestions on) must not leak into runs that should not have them.
+    process.env.CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION = "true";
     launcher.launch({ cwd: "/tmp" });
     const [args, opts] = mockSpawn.mock.calls[0];
     expect(args).toContain("--prompt-suggestions");
@@ -352,6 +354,7 @@ describe("launch", () => {
     const [offArgs, offOpts] = mockSpawn.mock.calls[2];
     expect(offArgs).not.toContain("--prompt-suggestions");
     expect(offOpts.env.CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION).toBeUndefined();
+    delete process.env.CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION;
   });
 
   it("asks Codex for blocking questions in default mode, except for agent runs", () => {

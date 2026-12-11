@@ -373,7 +373,7 @@ function PlaygroundSideQuestions() {
     st.addSideQuestion(PLAYGROUND_SQ_SESSION, "pg3", "E i test?");
     st.finishSideQuestion(PLAYGROUND_SQ_SESSION, "pg3", { error: "The session is not running: send a message to start it, then ask again" });
   }, []);
-  return <SideQuestionPanel sessionId={PLAYGROUND_SQ_SESSION} />;
+  return <SideQuestionPanel sessionId={PLAYGROUND_SQ_SESSION} open canAsk onAsk={() => {}} onClose={() => {}} />;
 }
 
 const MSG_ASSISTANT: ChatMessage = {

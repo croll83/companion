@@ -11,7 +11,7 @@ import { MentionMenu } from "./MentionMenu.js";
 import { useMentionMenu } from "../utils/use-mention-menu.js";
 
 import { attachmentsBytes, readAttachments, type ImageAttachment } from "../utils/image.js";
-import { SideQuestionPanel, SIDE_QUESTION_PREFIX, sideQuestionText } from "./SideQuestionPanel.js";
+import { SideQuestionPanel, sideQuestionText } from "./SideQuestionPanel.js";
 
 /** Stable reference to avoid infinite re-renders in Zustand selectors. */
 const emptyStringArray: string[] = [];
@@ -26,6 +26,8 @@ export function Composer({ sessionId }: { sessionId: string }) {
   const [images, setImages] = useState<ImageAttachment[]>([]);
   // Picked or pasted images still being scaled down: sending waits for them.
   const [preparing, setPreparing] = useState(0);
+  // The side question panel (btw button): open with its own field.
+  const [sideOpen, setSideOpen] = useState(false);
   // Files left out of the last pick (too large), said under the previews.
   const [attachError, setAttachError] = useState("");
   const [slashMenuOpen, setSlashMenuOpen] = useState(false);
@@ -154,17 +156,19 @@ export function Composer({ sessionId }: { sessionId: string }) {
     const id = createClientMessageId();
     store.addSideQuestion(sessionId, id, question);
     sendToSession(sessionId, { type: "side_question", request_id: id, question, ...(history.length ? { history } : {}) });
-    setText("");
-    if (textareaRef.current) textareaRef.current.style.height = "auto";
-    textareaRef.current?.focus();
+    setSideOpen(true);
   }
 
   function handleSend() {
     const msg = text.trim();
     if (!msg || !isConnected || preparing > 0) return;
+    // "/btw <question>" in the main field: a shortcut to the side question panel.
     const side = sideQuestionText(msg);
     if (side !== null) {
       if (side) askSideQuestion(side);
+      else setSideOpen(true);
+      setText("");
+      if (textareaRef.current) textareaRef.current.style.height = "auto";
       return;
     }
     const clientMsgId = createClientMessageId();
@@ -426,7 +430,13 @@ export function Composer({ sessionId }: { sessionId: string }) {
           aria-label="Attach files"
         />
 
-        <SideQuestionPanel sessionId={sessionId} />
+        <SideQuestionPanel
+          sessionId={sessionId}
+          open={sideOpen}
+          canAsk={isConnected}
+          onAsk={askSideQuestion}
+          onClose={() => setSideOpen(false)}
+        />
 
         {/* Prompt suggestion chips */}
         {promptSuggestions.length > 0 && (
@@ -591,7 +601,8 @@ export function Composer({ sessionId }: { sessionId: string }) {
           )}
 
           {/* Mobile toolbar: mode toggle + model switcher + secondary actions (hidden on sm+) */}
-          <div className="flex items-center gap-1.5 px-3 pt-1.5 pb-0.5 sm:hidden">
+          {/* Never wider than the screen: on a narrow phone (a folded Fold) it scrolls sideways instead. */}
+          <div className="flex items-center gap-1.5 px-3 pt-1.5 pb-0.5 sm:hidden overflow-x-auto min-w-0 [scrollbar-width:none] [&>*]:shrink-0">
             <button
               onClick={toggleMode}
               disabled={!isConnected}
@@ -624,18 +635,13 @@ export function Composer({ sessionId }: { sessionId: string }) {
 
             <div className="flex-1" />
 
-            {/* Side question ("/btw"): answered aside, not added to the conversation */}
+            {/* Side question ("btw"): opens its own panel, apart from the conversation */}
             <button
               type="button"
-              onClick={() => {
-                if (!sideQuestionText(text)) setText(`${SIDE_QUESTION_PREFIX}${text.trimStart()}`);
-                textareaRef.current?.focus();
-              }}
-              disabled={!isConnected}
-              className={`flex items-center justify-center h-8 px-1.5 rounded-md text-[11px] font-semibold transition-colors ${
-                isConnected
-                  ? "text-cc-muted hover:text-cc-fg hover:bg-cc-hover cursor-pointer"
-                  : "text-cc-muted opacity-30 cursor-not-allowed"
+              onClick={() => setSideOpen((o) => !o)}
+              aria-pressed={sideOpen}
+              className={`flex items-center justify-center h-8 px-1.5 rounded-md text-[11px] font-semibold transition-colors shrink-0 cursor-pointer ${
+                sideOpen ? "text-cc-primary bg-cc-primary/10" : "text-cc-muted hover:text-cc-fg hover:bg-cc-hover"
               }`}
               title="Side question: ask without adding to the conversation (/btw)"
               aria-label="Side question"
@@ -664,22 +670,6 @@ export function Composer({ sessionId }: { sessionId: string }) {
               </svg>
             </button>
 
-            <button
-              onClick={() => fileInputRef.current?.click()}
-              disabled={!isConnected}
-              className={`flex items-center justify-center w-8 h-8 rounded-md transition-colors ${
-                isConnected
-                  ? "text-cc-muted hover:text-cc-fg hover:bg-cc-hover cursor-pointer"
-                  : "text-cc-muted opacity-30 cursor-not-allowed"
-              }`}
-              title="Attach files"
-            >
-              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="w-4 h-4">
-                <rect x="2" y="2" width="12" height="12" rx="2" />
-                <circle cx="5.5" cy="5.5" r="1" fill="currentColor" stroke="none" />
-                <path d="M2 11l3-3 2 2 3-4 4 5" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </button>
           </div>
 
           {/* Textarea row */}
@@ -707,8 +697,24 @@ export function Composer({ sessionId }: { sessionId: string }) {
             />
           </div>
 
-          {/* Mobile action row (hidden on sm+) */}
-          <div className="flex items-center justify-end gap-1 px-3 pb-1 sm:hidden">
+          {/* Mobile action row (hidden on sm+): + to attach on the left, stop and send on the right */}
+          <div className="flex items-center gap-1 px-3 pb-1 sm:hidden">
+            <button
+              onClick={() => fileInputRef.current?.click()}
+              disabled={!isConnected}
+              className={`flex items-center justify-center w-10 h-10 rounded-full border transition-colors ${
+                isConnected
+                  ? "border-cc-border text-cc-muted hover:text-cc-fg hover:bg-cc-hover cursor-pointer"
+                  : "border-transparent text-cc-muted opacity-30 cursor-not-allowed"
+              }`}
+              title="Attach files"
+              aria-label="Attach files"
+            >
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.75" className="w-4 h-4">
+                <path d="M8 3v10M3 8h10" strokeLinecap="round" />
+              </svg>
+            </button>
+            <div className="flex-1" />
             {/* Stop while running, send always — see sendTitle */}
             {isRunning && (
               <button
@@ -758,18 +764,13 @@ export function Composer({ sessionId }: { sessionId: string }) {
             </button>
 
             {/* Save prompt (bookmark) */}
-            {/* Side question ("/btw"): answered aside, not added to the conversation */}
+            {/* Side question ("btw"): opens its own panel, apart from the conversation */}
             <button
               type="button"
-              onClick={() => {
-                if (!sideQuestionText(text)) setText(`${SIDE_QUESTION_PREFIX}${text.trimStart()}`);
-                textareaRef.current?.focus();
-              }}
-              disabled={!isConnected}
-              className={`flex items-center justify-center h-8 px-1.5 rounded-md text-[11px] font-semibold transition-colors ${
-                isConnected
-                  ? "text-cc-muted hover:text-cc-fg hover:bg-cc-hover cursor-pointer"
-                  : "text-cc-muted opacity-30 cursor-not-allowed"
+              onClick={() => setSideOpen((o) => !o)}
+              aria-pressed={sideOpen}
+              className={`flex items-center justify-center h-8 px-1.5 rounded-md text-[11px] font-semibold transition-colors shrink-0 cursor-pointer ${
+                sideOpen ? "text-cc-primary bg-cc-primary/10" : "text-cc-muted hover:text-cc-fg hover:bg-cc-hover"
               }`}
               title="Side question: ask without adding to the conversation (/btw)"
               aria-label="Side question"
