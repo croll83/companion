@@ -27,6 +27,11 @@ export interface ChatSlice {
   appendSideQuestionDelta: (sessionId: string, id: string, delta: string) => void;
   finishSideQuestion: (sessionId: string, id: string, result: { answer?: string; error?: string }) => void;
   clearSideQuestions: (sessionId: string) => void;
+
+  /** Passages of the assistant's answers picked with "Quote", waiting for the session's composer to take them. */
+  quoteDrafts: Map<string, string[]>;
+  addQuote: (sessionId: string, text: string) => void;
+  clearQuotes: (sessionId: string) => void;
 }
 
 export interface SideQuestion {
@@ -128,6 +133,23 @@ export const createChatSlice: StateCreator<AppState, [], [], ChatSlice> = (set) 
       const promptSuggestions = new Map(s.promptSuggestions);
       promptSuggestions.delete(sessionId);
       return { promptSuggestions };
+    }),
+
+  quoteDrafts: new Map(),
+
+  addQuote: (sessionId, text) =>
+    set((s) => {
+      const quoteDrafts = new Map(s.quoteDrafts);
+      quoteDrafts.set(sessionId, [...(s.quoteDrafts.get(sessionId) ?? []), text]);
+      return { quoteDrafts };
+    }),
+
+  clearQuotes: (sessionId) =>
+    set((s) => {
+      if (!s.quoteDrafts.has(sessionId)) return s;
+      const quoteDrafts = new Map(s.quoteDrafts);
+      quoteDrafts.delete(sessionId);
+      return { quoteDrafts };
     }),
 
   sideQuestions: new Map(),

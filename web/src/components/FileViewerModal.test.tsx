@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import "@testing-library/jest-dom";
 import { useStore } from "../store.js";
 
 // The viewer renders through the chat's MarkdownContent so both get the same
@@ -183,5 +184,72 @@ describe("FileViewerModal", () => {
     expect(useStore.getState().viewerFilePath).toBe("/h/a.md");
     fireEvent.click(screen.getByRole("presentation"));
     await waitFor(() => expect(useStore.getState().viewerFilePath).toBeNull());
+  });
+  // Copy, beside Download: the text of a text or Markdown file (its source),
+  // or the image itself as PNG. A failed copy says why without hiding the
+  // file; a file that cannot be shown has nothing to copy.
+  describe("Copy", () => {
+    const originalClipboard = Object.getOwnPropertyDescriptor(window.navigator, "clipboard");
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      if (originalClipboard) Object.defineProperty(window.navigator, "clipboard", originalClipboard);
+      else delete (window.navigator as { clipboard?: unknown }).clipboard;
+    });
+
+    it("copies the source of a markdown file", async () => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      Object.defineProperty(window.navigator, "clipboard", { configurable: true, value: { writeText } });
+      readFile.mockResolvedValue({ path: "/h/a.md", content: "# Titolo\n\ntesto" });
+      render(<FileViewerModal />);
+      open("/h/a.md");
+      fireEvent.click(await screen.findByRole("button", { name: "Copy" }));
+      expect(writeText).toHaveBeenCalledWith("# Titolo\n\ntesto");
+      expect(await screen.findByRole("button", { name: "Copied" })).toBeInTheDocument();
+    });
+
+    it("copies an image as PNG", async () => {
+      const items: Array<Record<string, Promise<Blob>>> = [];
+      vi.stubGlobal("ClipboardItem", class { constructor(data: Record<string, Promise<Blob>>) { items.push(data); } });
+      const write = vi.fn().mockResolvedValue(undefined);
+      Object.defineProperty(window.navigator, "clipboard", { configurable: true, value: { writeText: vi.fn(), write } });
+      const png = new Blob(["p"], { type: "image/png" });
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ blob: () => Promise.resolve(png) }));
+      getFileBlob.mockResolvedValue("blob:img");
+      render(<FileViewerModal />);
+      open("/h/pic.png");
+      await screen.findByRole("img");
+      fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+      expect(await screen.findByRole("button", { name: "Copied" })).toBeInTheDocument();
+      expect(fetch).toHaveBeenCalledWith("blob:img");
+      expect(await items[0]["image/png"]).toBe(png);
+    });
+
+    it("explains a failed image copy and keeps the image on screen", async () => {
+      vi.stubGlobal("ClipboardItem", undefined);
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ blob: () => Promise.resolve(new Blob()) }));
+      getFileBlob.mockResolvedValue("blob:img");
+      render(<FileViewerModal />);
+      open("/h/pic.png");
+      await screen.findByRole("img");
+      fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent(/HTTPS/);
+      expect(screen.getByRole("img")).toBeInTheDocument();
+    });
+
+    it("offers no Copy for a file it cannot show", async () => {
+      render(<FileViewerModal />);
+      open("/h/archive.zip");
+      await screen.findByText(/can't be previewed/);
+      expect(screen.queryByRole("button", { name: "Copy" })).toBeNull();
+    });
+  });
+
+  it("passes axe accessibility scan", async () => {
+    const { axe } = await import("vitest-axe");
+    readFile.mockResolvedValue({ path: "/h/a.txt", content: "hello" });
+    const { container } = render(<FileViewerModal />);
+    open("/h/a.txt");
+    await screen.findByRole("button", { name: "Copy" });
+    expect(await axe(container)).toHaveNoViolations();
   });
 });

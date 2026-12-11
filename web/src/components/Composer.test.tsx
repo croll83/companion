@@ -55,6 +55,7 @@ const mockAppendMessage = vi.fn();
 const mockUpdateSession = vi.fn();
 const mockSetPreviousPermissionMode = vi.fn();
 const mockClearPromptSuggestions = vi.fn();
+const mockClearQuotes = vi.fn();
 
 vi.mock("../store.js", () => {
   // Create a mock store function that acts like zustand's useStore
@@ -134,6 +135,8 @@ function setupMockStore(overrides: {
     sideQuestions: new Map(),
     addSideQuestion: mockAddSideQuestion,
     clearSideQuestions: vi.fn(),
+    quoteDrafts: new Map<string, string[]>(),
+    clearQuotes: mockClearQuotes,
   };
 }
 
@@ -1275,5 +1278,58 @@ describe("Composer image attachment", () => {
     // Remove the image
     fireEvent.click(screen.getByLabelText("Remove attachment"));
     expect(screen.queryByAltText("test.png")).toBeFalsy();
+  });
+});
+
+// Quotes picked in the chat (QuoteSelectionButton → store.quoteDrafts): the
+// composer takes them into the draft as blockquotes after what is already
+// there, clears the queue, colors the quoted lines (textarea text turns
+// transparent over the colored copy) and sends them as Markdown, so the sent
+// message shows them apart from the user's words.
+describe("Composer quotes", () => {
+  it("adds queued quotes to the draft, colors them and sends them", () => {
+    setupMockStore();
+    mockStoreState.quoteDrafts = new Map([["s1", ["Port 3456.", "Logs in\nthe log dir."]]]);
+    const { container } = render(<Composer sessionId="s1" />);
+    const textarea = container.querySelector("textarea")!;
+    expect(textarea.value).toBe("> Port 3456.\n\n> Logs in\n> the log dir.\n\n");
+    expect(mockClearQuotes).toHaveBeenCalledWith("s1");
+    expect(screen.getByTestId("quote-highlight").querySelectorAll("[data-quote-line]")).toHaveLength(3);
+    expect(textarea.className).toContain("text-transparent");
+
+    fireEvent.change(textarea, { target: { value: `${textarea.value}why?` } });
+    fireEvent.keyDown(textarea, { key: "Enter", shiftKey: false });
+    expect(mockSendToSession).toHaveBeenCalledWith("s1", expect.objectContaining({
+      content: "> Port 3456.\n\n> Logs in\n> the log dir.\n\nwhy?",
+    }));
+  });
+
+  it("puts a new quote after the comment already typed", () => {
+    setupMockStore();
+    const { container, rerender } = render(<Composer sessionId="s1" />);
+    const textarea = container.querySelector("textarea")!;
+    fireEvent.change(textarea, { target: { value: "> one\n\nfirst comment" } });
+    mockStoreState.quoteDrafts = new Map([["s1", ["two"]]]);
+    rerender(<Composer sessionId="s1" />);
+    expect(textarea.value).toBe("> one\n\nfirst comment\n\n> two\n\n");
+  });
+
+  it("keeps plain text without the colored copy", () => {
+    setupMockStore();
+    const { container } = render(<Composer sessionId="s1" />);
+    const textarea = container.querySelector("textarea")!;
+    fireEvent.change(textarea, { target: { value: "a > b" } });
+    expect(screen.queryByTestId("quote-highlight")).toBeNull();
+    expect(textarea.className).toContain("text-cc-fg");
+  });
+
+  it("scrolls the colored copy with the textarea", () => {
+    setupMockStore();
+    mockStoreState.quoteDrafts = new Map([["s1", ["long"]]]);
+    const { container } = render(<Composer sessionId="s1" />);
+    const textarea = container.querySelector("textarea")!;
+    textarea.scrollTop = 40;
+    fireEvent.scroll(textarea);
+    expect(screen.getByTestId("quote-highlight").scrollTop).toBe(40);
   });
 });

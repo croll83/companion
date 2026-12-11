@@ -86,3 +86,47 @@ export function installClipboardWriteFallback(): void {
 export function resetClipboardFallbackForTests(): void {
   clipboardFallbackInstalled = false;
 }
+
+/**
+ * Whether this page can put an image on the clipboard. The async clipboard
+ * API (ClipboardItem + clipboard.write) exists only in a secure context:
+ * HTTPS or localhost. Over plain HTTP (a tailnet IP, say) only text can be
+ * copied, through the execCommand fallback above.
+ */
+export function canCopyImages(): boolean {
+  return typeof ClipboardItem !== "undefined" && typeof navigator.clipboard?.write === "function";
+}
+
+/** The image as PNG, the one image type every browser accepts on the clipboard. */
+export async function toPngBlob(blob: Blob): Promise<Blob> {
+  if (blob.type === "image/png") return blob;
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = img.naturalWidth;
+    canvas.height = img.naturalHeight;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Cannot convert the image");
+    ctx.drawImage(img, 0, 0);
+    return await new Promise<Blob>((resolve, reject) =>
+      canvas.toBlob((png) => (png ? resolve(png) : reject(new Error("Cannot convert the image"))), "image/png"),
+    );
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+/**
+ * Copy an image to the clipboard as PNG. The ClipboardItem is built right
+ * away with a promise of the data, because Safari accepts clipboard.write
+ * only inside the click that asked for it, not after an await.
+ */
+export async function copyImageToClipboard(blob: Promise<Blob>): Promise<void> {
+  if (!canCopyImages()) {
+    throw new Error("This browser can copy images only when Companion is opened over HTTPS. Long-press or right-click the image and choose Copy image.");
+  }
+  await navigator.clipboard.write([new ClipboardItem({ "image/png": blob.then(toPngBlob) })]);
+}
