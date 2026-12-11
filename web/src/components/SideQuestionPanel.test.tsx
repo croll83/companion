@@ -5,7 +5,7 @@
  * "Thinking…", the streamed or final answer, the reason when there is none,
  * Close). They are kept apart from the conversation. Real store.
  */
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import { useStore } from "../store.js";
@@ -45,8 +45,9 @@ describe("side questions", () => {
     expect(state().sideQuestions.get(S)?.[0].id).toBe("n2");
   });
 
-  it("renders nothing without questions, then the questions with their state, and closes", () => {
-    const { container } = render(<SideQuestionPanel sessionId={S} />);
+  it("renders nothing closed and empty, then the questions with their state, and closes", () => {
+    const onClose = vi.fn();
+    const { container, rerender } = render(<SideQuestionPanel sessionId={S} open={false} canAsk onAsk={() => {}} onClose={onClose} />);
     expect(container).toBeEmptyDOMElement();
     act(() => {
       state().addSideQuestion(S, "a", "Che colore?");
@@ -55,12 +56,32 @@ describe("side questions", () => {
       state().finishSideQuestion(S, "a", { answer: "Verde" });
       state().finishSideQuestion(S, "b", { error: "The session is not running" });
     });
+    rerender(<SideQuestionPanel sessionId={S} open={false} canAsk onAsk={() => {}} onClose={onClose} />);
     expect(screen.getByText("Che colore?")).toBeInTheDocument();
     expect(screen.getByText("Verde")).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("not running");
     expect(screen.getByRole("status")).toHaveTextContent("Thinking…");
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(state().sideQuestions.get(S)).toBeUndefined();
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  // The panel has its own field: questions never go through the main composer.
+  it("asks from its own field when open, and not while the session is down", () => {
+    const onAsk = vi.fn();
+    const { rerender } = render(<SideQuestionPanel sessionId={S} open canAsk onAsk={onAsk} onClose={() => {}} />);
+    const field = screen.getByLabelText("Side question");
+    expect(field).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Ask" })).toBeDisabled();
+    fireEvent.change(field, { target: { value: "  quanto manca?  " } });
+    fireEvent.submit(field.closest("form")!);
+    expect(onAsk).toHaveBeenCalledWith("quanto manca?");
+    expect(field).toHaveValue("");
+    rerender(<SideQuestionPanel sessionId={S} open canAsk={false} onAsk={onAsk} onClose={() => {}} />);
+    fireEvent.change(field, { target: { value: "x" } });
+    fireEvent.submit(field.closest("form")!);
+    expect(onAsk).toHaveBeenCalledTimes(1);
+    expect(field).toHaveAttribute("placeholder", "The session is not running");
   });
 
   it("passes axe accessibility scan", async () => {
@@ -69,7 +90,7 @@ describe("side questions", () => {
       state().addSideQuestion(S, "a", "Che colore?");
       state().finishSideQuestion(S, "a", { answer: "Verde" });
     });
-    const { container } = render(<SideQuestionPanel sessionId={S} />);
+    const { container } = render(<SideQuestionPanel sessionId={S} open canAsk onAsk={() => {}} onClose={() => {}} />);
     expect(await axe(container)).toHaveNoViolations();
   });
 });

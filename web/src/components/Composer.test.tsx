@@ -190,18 +190,44 @@ describe("Composer side questions", () => {
     expect(textarea.value).toBe("");
   });
 
-  it("ignores an empty /btw and prefixes the text with the btw button", () => {
+  // The btw button opens the side question panel with its own field (it used
+  // to only prefix the main field, mixing the two conversations); an empty
+  // "/btw" in the main field opens it too.
+  it("opens the side question panel from the btw button and asks from its field", () => {
+    const { container } = render(<Composer sessionId="s1" />);
+    const textarea = container.querySelector("textarea")!;
+    fireEvent.change(textarea, { target: { value: "bozza principale" } });
+    const btw = screen.getAllByRole("button", { name: "Side question" })[0];
+    expect(btw.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(btw);
+    expect(btw.getAttribute("aria-pressed")).toBe("true");
+    const field = screen.getByLabelText("Side question", { selector: "input" });
+    fireEvent.change(field, { target: { value: "quanto manca?" } });
+    fireEvent.click(screen.getByRole("button", { name: "Ask" }));
+    expect(mockSendToSession).toHaveBeenCalledWith("s1", { type: "side_question", request_id: expect.any(String), question: "quanto manca?" });
+    // The main draft is untouched.
+    expect(textarea.value).toBe("bozza principale");
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByLabelText("Side question", { selector: "input" })).toBeNull();
+  });
+
+  it("opens the panel on an empty /btw without sending anything", () => {
     const { container } = render(<Composer sessionId="s1" />);
     const textarea = container.querySelector("textarea")!;
     fireEvent.change(textarea, { target: { value: "/btw   " } });
     fireEvent.click(screen.getAllByTitle(/Send message|Add to what/)[0]);
     expect(mockSendToSession).not.toHaveBeenCalled();
-    fireEvent.change(textarea, { target: { value: "quanto manca?" } });
-    fireEvent.click(screen.getAllByRole("button", { name: "Side question" })[0]);
-    expect(textarea.value).toBe("/btw quanto manca?");
-    // Pressing it again does not add a second prefix.
-    fireEvent.click(screen.getAllByRole("button", { name: "Side question" })[0]);
-    expect(textarea.value).toBe("/btw quanto manca?");
+    expect(screen.getByLabelText("Side question", { selector: "input" })).toBeTruthy();
+    expect(textarea.value).toBe("");
+  });
+
+  // On a phone the + to attach sits in the action row with send (it used to
+  // be pushed off a narrow screen by the toolbar).
+  it("puts the mobile + in the action row, next to send", () => {
+    render(<Composer sessionId="s1" />);
+    const plus = screen.getAllByTitle("Attach files")[0];
+    const send = screen.getAllByTitle(/Send message/)[0];
+    expect(plus.parentElement).toBe(send.parentElement);
   });
 });
 
