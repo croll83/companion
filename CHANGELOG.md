@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.16.0](https://github.com/croll83/companion/compare/the-companion-v1.15.0...the-companion-v1.16.0) (2026-12-11)
+
+
+### Features
+
+* **composer:** side question panel with its own field, + next to send on mobile ([bed5648](https://github.com/croll83/companion/commit/bed5648b7f050b360eb40225efe97558e21954a3))
+* **composer:** side question panel with its own field, + next to send on mobile ([974a213](https://github.com/croll83/companion/commit/974a213563bee4cedb096aab5dde7e831a2aa69b))
+
+
+### Bug Fixes
+
+* **claude:** the prompt suggestions switch beats an inherited environment ([36c2b55](https://github.com/croll83/companion/commit/36c2b557a21c77682c6805a41bcd426bc34d4e8a))
+
 ## [1.15.0](https://github.com/croll83/companion/compare/the-companion-v1.14.0...the-companion-v1.15.0) (2026-12-10)
 
 
