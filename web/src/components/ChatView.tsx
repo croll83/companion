@@ -4,14 +4,21 @@ import { api } from "../api.js";
 import { captureException } from "../analytics.js";
 import { MessageFeed } from "./MessageFeed.js";
 import { Composer } from "./Composer.js";
+import { ElicitationBanner } from "./ElicitationBanner.js";
+import type { PendingElicitation } from "../store/permissions-slice.js";
 import { PermissionBanner } from "./PermissionBanner.js";
 import { AiValidationBadge } from "./AiValidationBadge.js";
 import { ActivityTray } from "./ActivityTray.js";
 import { HostsBridgeAlert } from "./HostsBridgeAlert.js";
 import { ClaudeCliAlert } from "./ClaudeCliAlert.js";
 
+
+/** Stable empty list for the selector (a new [] each render would loop). */
+const NO_ELICITATIONS: PendingElicitation[] = [];
+
 export function ChatView({ sessionId }: { sessionId: string }) {
   const sessionPerms = useStore((s) => s.pendingPermissions.get(sessionId));
+  const elicitations = useStore((s) => s.pendingElicitations.get(sessionId)) ?? NO_ELICITATIONS;
   const aiResolved = useStore((s) => s.aiResolvedPermissions.get(sessionId));
   const clearAiResolvedPermissions = useStore((s) => s.clearAiResolvedPermissions);
   const connStatus = useStore(
@@ -136,6 +143,15 @@ export function ChatView({ sessionId }: { sessionId: string }) {
             entry={aiResolved[aiResolved.length - 1]}
             onDismiss={() => clearAiResolvedPermissions(sessionId)}
           />
+        </div>
+      )}
+
+      {/* MCP servers' questions (servers set to "Ask me") */}
+      {elicitations.length > 0 && (
+        <div className="shrink-0 max-h-[60dvh] overflow-y-auto border-t border-cc-border bg-cc-card">
+          {elicitations.map((e) => (
+            <ElicitationBanner key={e.request_id} request={e} sessionId={sessionId} />
+          ))}
         </div>
       )}
 

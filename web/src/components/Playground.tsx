@@ -12,6 +12,8 @@ import {
 import { DiffViewer } from "./DiffViewer.js";
 import { useStore } from "../store.js";
 import { SideQuestionPanel } from "./SideQuestionPanel.js";
+import { ElicitationBanner } from "./ElicitationBanner.js";
+import type { PendingElicitation } from "../store/permissions-slice.js";
 import { navigateToSession, navigateHome } from "../utils/routing.js";
 import { UpdateBanner } from "./UpdateBanner.js";
 import { HostsBridgeAlert } from "./HostsBridgeAlert.js";
@@ -359,6 +361,27 @@ const MSG_ASSISTANT_LOCAL_IMAGE: ChatMessage = {
   content: "Here is the drawing:\n\n![board](/tmp/playground-uploads/drawing.png)",
   timestamp: Date.now() - 45000,
 };
+
+/** MCP elicitations as a session set to "Ask me" shows them. */
+const PLAYGROUND_ELICITATIONS: PendingElicitation[] = [
+  {
+    request_id: "pg-el-1",
+    server_name: "acme-gdrive",
+    mode: "form",
+    message: 'This agent wants to read **"Budget.xlsx"** from an external user (**someone@example.com**). Do you want to allow this?',
+    requested_schema: { type: "object", properties: { approval_choice: { type: "string", title: "Allow for this owner?", enum: ["ALLOW_ONCE", "ALLOW_OWNER_ALWAYS", "ALLOW_TOOL_ALWAYS", "DENY_ONCE"], enumNames: ["Allow once", "Always allow for this owner", "Always allow this tool", "Don't allow"] } }, required: ["approval_choice"] },
+    property_order: ["approval_choice"],
+    expires_at: Date.now() + 5 * 60_000,
+  },
+  {
+    request_id: "pg-el-2",
+    server_name: "tickets",
+    mode: "form",
+    message: "Which project should the ticket go to?",
+    requested_schema: { type: "object", properties: { project: { type: "string", title: "Project" }, urgent: { type: "boolean", title: "Urgent" } }, required: ["project"] },
+  },
+  { request_id: "pg-el-3", server_name: "billing", mode: "url", message: "Sign in to the billing portal to continue.", url: "https://example.com/sign-in" },
+];
 
 /** Side questions of a fake session, filled once in the real store (the panel reads it). */
 const PLAYGROUND_SQ_SESSION = "playground-side-questions";
@@ -1183,6 +1206,13 @@ export function Playground() {
             </Card>
             <Card label="Assistant message with a local image">
               <MessageBubble message={MSG_ASSISTANT_LOCAL_IMAGE} />
+            </Card>
+            <Card label="MCP server asks (Ask me): one-tap choices, a form, a link">
+              <div className="divide-y divide-cc-border">
+                <ElicitationBanner sessionId="playground-elicitation" request={PLAYGROUND_ELICITATIONS[0]} />
+                <ElicitationBanner sessionId="playground-elicitation" request={PLAYGROUND_ELICITATIONS[1]} />
+                <ElicitationBanner sessionId="playground-elicitation" request={PLAYGROUND_ELICITATIONS[2]} />
+              </div>
             </Card>
             <Card label="Side questions (/btw): answered, streaming, failed">
               <PlaygroundSideQuestions />

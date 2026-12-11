@@ -17,3 +17,9 @@ curl -fsSL "$TARBALL" -o /tmp/claude-agent-sdk.tgz
 tar -xzf /tmp/claude-agent-sdk.tgz -C /tmp package/sdk.d.ts
 cp /tmp/package/sdk.d.ts web/server/protocol/claude-upstream/sdk.d.ts.txt
 ```
+
+`elicitation.d.ts.txt` is a focused excerpt for MCP elicitations, newer than
+`sdk.d.ts.txt`: `SDKControlElicitationRequest` from
+`@anthropic-ai/claude-agent-sdk@0.3.341` and the answer shape the installed CLI
+(2.1.326) validates (`{action, content?}`, the MCP SDK's `ElicitResult`).
+

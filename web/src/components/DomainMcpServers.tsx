@@ -4,6 +4,7 @@ import { useStore } from "../store.js";
 import { Toggle } from "./DomainToggle.js";
 import { McpServerAuth } from "./McpServerAuth.js";
 import { DomainMcpAuth, mcpAuthLabel, mcpAuthNeedsAction } from "./DomainMcpAuth.js";
+import { McpElicitationSettings } from "./McpElicitationSettings.js";
 
 export type NewMcpServer = { url: string } | { command: string; args?: string[] };
 
@@ -267,6 +268,12 @@ function McpRow({
           {open && (
             <>
               <p className="font-mono-code break-all text-cc-muted">{s.target || "(no target)"}</p>
+              <McpElicitationSettings
+                domain={domain}
+                global={isGlobal ? undefined : domains.find((d) => d.slug === "global")}
+                server={s.name}
+                onSaved={onReload}
+              />
               <p className="text-cc-muted">
                 {liveText ? `Now: ${liveText} open session(s) of this domain` : "Not running in an open session of this domain."}
                 {s.source === "account" ? " Claude only." : ""}

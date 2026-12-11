@@ -106,6 +106,11 @@ wsBridge.setRecorder(recorder);
 wsBridge.setArchivedCheck((sessionId) => launcher.getSession(sessionId)?.archived === true);
 // Local sessions keep their model (a Claude model would move the conversation off the provider).
 wsBridge.setLocalCheck((sessionId) => !!launcher.getSession(sessionId)?.local);
+// MCP elicitations: the session's domain, and whether it is an agent run nobody watches.
+wsBridge.setElicitationContext((sessionId) => {
+  const info = launcher.getSession(sessionId);
+  return { domain: info?.domain, unattended: !!info?.agentId };
+});
 launcher.setStore(sessionStore);
 launcher.setRecorder(recorder);
 // Every Claude Code / Codex session gets the built-in `companion` MCP server

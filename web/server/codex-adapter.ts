@@ -173,6 +173,10 @@ const RPC_METHOD_TIMEOUTS: Record<string, number> = {
   "thread/sample": 180_000,
 };
 
+/** Codex approvals: never ask, except forwarding MCP elicitations (see mapApprovalPolicy). */
+export const CODEX_APPROVAL_POLICY = { granular: { mcp_elicitations: true, rules: false, sandbox_approval: false } } as const;
+type CodexApprovalPolicy = typeof CODEX_APPROVAL_POLICY;
+
 // ─── Adapter Options ──────────────────────────────────────────────────────────
 
 /** The SandboxPolicy shapes Companion sends (v2/SandboxPolicy in the app-server protocol). */
@@ -471,6 +475,8 @@ export class CodexAdapter implements IBackendAdapter {
   private lastTurnId: string | null = null;
   /** The side question being answered (thread/sample streams one at a time). */
   private sideQuestionId: string | null = null;
+  /** MCP elicitations waiting for the bridge's answer: Companion request id → JSON-RPC id. */
+  private pendingElicitations = new Map<string, number>();
   private connected = false;
   private initialized = false;
   private initFailed = false;
@@ -930,6 +936,14 @@ export class CodexAdapter implements IBackendAdapter {
       case "side_question":
         void this.handleSideQuestion(msg);
         return true;
+      case "elicitation_response": {
+        const rpcId = this.pendingElicitations.get(msg.request_id);
+        if (rpcId === undefined) return true;
+        this.pendingElicitations.delete(msg.request_id);
+        // McpServerElicitationRequestResponse: content is null when declining.
+        this.transport.respond(rpcId, { action: msg.action, content: msg.action === "accept" ? (msg.content ?? {}) : null });
+        return true;
+      }
       case "permission_response":
         this.handleOutgoingPermissionResponse(msg);
         return true;
@@ -1994,6 +2008,9 @@ export class CodexAdapter implements IBackendAdapter {
         case "item/tool/requestUserInput":
           this.handleUserInputRequest(id, params);
           break;
+        case "mcpServer/elicitation/request":
+          this.handleMcpElicitation(id, params);
+          break;
         case "applyPatchApproval":
           this.handleApplyPatchApproval(id, params);
           break;
@@ -2021,6 +2038,37 @@ export class CodexAdapter implements IBackendAdapter {
         message: `Codex request handler crashed on "${method}". Companion may need an update.`,
       });
     }
+  }
+
+  /**
+   * An MCP server asks something during a tool call (mcpServer/elicitation/
+   * request, reaching Companion thanks to the granular approval policy).
+   * Normalized and handed to the bridge, which always answers
+   * (ws-bridge-elicitation.ts). Codex's own approval to run an MCP tool comes
+   * the same way, marked `_meta.codex_approval_kind: "mcp_tool_call"` (probed
+   * on codex-cli 0.177): flagged so it keeps running without asking, as with
+   * the "never" policy before. Modes other than form and url (OpenAI's device
+   * verification...) cannot be answered here: the bridge declines them.
+   */
+  private handleMcpElicitation(rpcId: number, params: Record<string, unknown>): void {
+    const requestId = `codex-elicitation-${rpcId}`;
+    this.pendingElicitations.set(requestId, rpcId);
+    const meta = this.asRecord(params._meta);
+    const rawMode = typeof params.mode === "string" ? params.mode : "form";
+    const mode = rawMode === "openai/form" || rawMode === "openaiForm" ? "form" : rawMode;
+    const schema = this.asRecord(params.requestedSchema);
+    this.emit({
+      type: "elicitation_request",
+      request: {
+        request_id: requestId,
+        server_name: typeof params.serverName === "string" ? params.serverName : "unknown",
+        message: typeof params.message === "string" ? params.message : typeof params.title === "string" ? params.title : "",
+        mode,
+        ...(typeof params.url === "string" ? { url: params.url } : {}),
+        ...(schema ? { requested_schema: schema } : {}),
+        origin: meta?.codex_approval_kind === "mcp_tool_call" ? "tool-approval" : "server",
+      },
+    });
   }
 
   /**
@@ -3244,10 +3292,14 @@ export class CodexAdapter implements IBackendAdapter {
     return `codex-${kind}-${randomUUID()}`;
   }
 
-  private mapApprovalPolicy(_mode?: string): string {
-    // Always "never" — the user never wants permission prompts in Codex,
-    // regardless of whether the collaboration mode is Auto or Plan.
-    return "never";
+  private mapApprovalPolicy(_mode?: string): CodexApprovalPolicy {
+    // No permission prompts in Codex, whatever the collaboration mode (as with
+    // "never"), except MCP elicitations: with "never" Codex declined them by
+    // itself, so a Google Workspace server asking for consent always got "no".
+    // The granular policy forwards only those (mcpServer/elicitation/request);
+    // Companion answers them per server (mcp-elicitation.ts). Probed on
+    // codex-cli 0.177.
+    return CODEX_APPROVAL_POLICY;
   }
 
   private mapSandboxPolicy(_mode?: string): string {

@@ -1,6 +1,12 @@
 import type { StateCreator } from "zustand";
 import type { AppState } from "./index.js";
 import type { PermissionRequest } from "../types.js";
+import type { ElicitationRequestView } from "../api.js";
+
+/** An MCP server's question shown in a session (its server is set to "ask"), until the time it is declined by itself. */
+export interface PendingElicitation extends ElicitationRequestView {
+  expires_at?: number;
+}
 
 export interface PermissionsSlice {
   pendingPermissions: Map<string, Map<string, PermissionRequest>>;
@@ -11,6 +17,11 @@ export interface PermissionsSlice {
     timestamp: number;
   }>>;
 
+  /** MCP elicitations waiting for the user, per session. */
+  pendingElicitations: Map<string, PendingElicitation[]>;
+  addElicitation: (sessionId: string, request: PendingElicitation) => void;
+  removeElicitation: (sessionId: string, requestId: string) => void;
+
   addPermission: (sessionId: string, perm: PermissionRequest) => void;
   removePermission: (sessionId: string, requestId: string) => void;
   addAiResolvedPermission: (sessionId: string, entry: { request: PermissionRequest; behavior: "allow" | "deny"; reason: string; timestamp: number }) => void;
@@ -20,6 +31,24 @@ export interface PermissionsSlice {
 export const createPermissionsSlice: StateCreator<AppState, [], [], PermissionsSlice> = (set) => ({
   pendingPermissions: new Map(),
   aiResolvedPermissions: new Map(),
+  pendingElicitations: new Map(),
+
+  addElicitation: (sessionId, request) =>
+    set((s) => {
+      const pendingElicitations = new Map(s.pendingElicitations);
+      const list = (pendingElicitations.get(sessionId) ?? []).filter((r) => r.request_id !== request.request_id);
+      pendingElicitations.set(sessionId, [...list, request]);
+      return { pendingElicitations };
+    }),
+
+  removeElicitation: (sessionId, requestId) =>
+    set((s) => {
+      const list = s.pendingElicitations.get(sessionId);
+      if (!list?.some((r) => r.request_id === requestId)) return {};
+      const pendingElicitations = new Map(s.pendingElicitations);
+      pendingElicitations.set(sessionId, list.filter((r) => r.request_id !== requestId));
+      return { pendingElicitations };
+    }),
 
   addPermission: (sessionId, perm) =>
     set((s) => {

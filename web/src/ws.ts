@@ -869,6 +869,19 @@ function handleParsedMessage(
       break;
     }
 
+    case "elicitation_request": {
+      store.addElicitation(sessionId, { ...data.request, ...(data.expires_at ? { expires_at: data.expires_at } : {}) });
+      if (!document.hasFocus() && store.notificationDesktop) {
+        sendBrowserNotification("Confirmation needed", `${data.request.server_name}: ${data.request.message.slice(0, 120)}`, data.request.request_id);
+      }
+      break;
+    }
+
+    case "elicitation_resolved": {
+      store.removeElicitation(sessionId, data.request_id);
+      break;
+    }
+
     case "permission_request": {
       store.addPermission(sessionId, data.request);
       if (!document.hasFocus() && store.notificationDesktop) {

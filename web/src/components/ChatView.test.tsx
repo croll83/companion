@@ -105,6 +105,7 @@ function setupStore(overrides: {
     cliConnected: cliMap,
     cliReconnecting: reconnMap,
     pendingPermissions: pendingPerms,
+    pendingElicitations: new Map(),
     aiResolvedPermissions: aiResolved,
     clearAiResolvedPermissions: vi.fn(),
     setCliReconnecting: mockSetCliReconnecting,

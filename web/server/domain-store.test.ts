@@ -174,6 +174,28 @@ describe("createDomain", () => {
   });
 });
 
+describe("updateDomain mcpElicitation", () => {
+  // What sessions answer when an MCP server asks during a tool call, per
+  // server: fields merge one at a time, null goes back to GLOBAL's choice,
+  // bad values are refused, and the choices survive a reload of the registry.
+  it("merges, clears and validates the elicitation choices", () => {
+    createDomain({ name: "Edi" });
+    expect(updateDomain("edi", { mcpElicitation: { "acme-gdrive": { interactive: "ask" } } })).toMatchObject({ ok: true, domain: { mcpElicitation: { "acme-gdrive": { interactive: "ask" } } } });
+    updateDomain("edi", { mcpElicitation: { "acme-gdrive": { agent: "reject" }, "acme-gmail": { agent: "accept" } } });
+    expect(getDomain("edi")?.mcpElicitation).toEqual({ "acme-gdrive": { interactive: "ask", agent: "reject" }, "acme-gmail": { agent: "accept" } });
+    updateDomain("edi", { mcpElicitation: { "acme-gdrive": { interactive: null }, "acme-gmail": null } });
+    expect(getDomain("edi")?.mcpElicitation).toEqual({ "acme-gdrive": { agent: "reject" } });
+    updateDomain("edi", { mcpElicitation: { "acme-gdrive": { agent: null } } });
+    expect(getDomain("edi")?.mcpElicitation).toBeUndefined();
+    for (const bad of [{ x: { interactive: "maybe" } }, { x: { agent: "sometimes" } }, { x: "ask" }, { "": {} }, ["x"], "x"]) {
+      expect(updateDomain("edi", { mcpElicitation: bad })).toMatchObject({ ok: false, status: 400 });
+    }
+    ensureGlobalDomain();
+    expect(updateDomain("global", { mcpElicitation: { "claude.ai Google Drive": { interactive: "ask" } } })).toMatchObject({ ok: true });
+    expect(getDomain("global")?.mcpElicitation).toEqual({ "claude.ai Google Drive": { interactive: "ask" } });
+  });
+});
+
 describe("updateDomain", () => {
   it("updates toggles and text fields", () => {
     createDomain({ name: "Herd" });

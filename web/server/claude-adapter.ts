@@ -402,6 +402,18 @@ export class ClaudeAdapter implements IBackendAdapter {
         this.handleOutgoingSideQuestion(msg);
         return true;
 
+      case "elicitation_response":
+        // SDK control_response for an elicitation: {action, content?}.
+        this.sendToBackend(JSON.stringify({
+          type: "control_response",
+          response: {
+            subtype: "success",
+            request_id: msg.request_id,
+            response: { action: msg.action, ...(msg.content ? { content: msg.content } : {}) },
+          },
+        }));
+        return true;
+
       case "set_effort":
         return this.handleOutgoingSetEffort(msg.effort);
 
@@ -1092,6 +1104,27 @@ export class ClaudeAdapter implements IBackendAdapter {
   // -- Control request (permission) -------------------------------------------
 
   private handleControlRequest(msg: CLIControlRequestMessage): void {
+    // An MCP server asks something during a tool call. Unanswered, the tool
+    // call waits forever: the bridge always answers (ws-bridge-elicitation.ts).
+    if (msg.request.subtype === "elicitation") {
+      const r = msg.request;
+      this.browserMessageCb?.({
+        type: "elicitation_request",
+        request: {
+          request_id: msg.request_id,
+          server_name: r.mcp_server_name,
+          message: r.message,
+          mode: r.mode ?? "form",
+          ...(r.url ? { url: r.url } : {}),
+          ...(r.requested_schema ? { requested_schema: r.requested_schema } : {}),
+          ...(r.property_order ? { property_order: r.property_order } : {}),
+          ...(r.title ? { title: r.title } : {}),
+          ...(r.description ? { description: r.description } : {}),
+          origin: "server",
+        },
+      });
+      return;
+    }
     if (msg.request.subtype === "can_use_tool") {
       const perm: PermissionRequest = {
         request_id: msg.request_id,

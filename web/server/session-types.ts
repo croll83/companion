@@ -1,5 +1,6 @@
 // Types for the WebSocket bridge between Claude Code CLI and the browser
 
+import type { ElicitationRequest } from "./mcp-elicitation.js";
 import type { SessionPhase } from "./session-state-machine.js";
 
 // ─── CLI Message Types (NDJSON from Claude Code CLI) ──────────────────────────
@@ -201,10 +202,29 @@ export interface CLIToolUseSummaryMessage {
   session_id: string;
 }
 
+/**
+ * An MCP server asks something during a tool call (SDK control request
+ * "elicitation", verified on CLI 2.1.326). The answer is a control_response
+ * whose response is {action: "accept" | "decline" | "cancel", content?}.
+ */
+export interface CLIElicitationRequest {
+  subtype: "elicitation";
+  mcp_server_name: string;
+  message: string;
+  mode?: "form" | "url";
+  url?: string;
+  elicitation_id?: string;
+  requested_schema?: Record<string, unknown>;
+  property_order?: string[];
+  title?: string;
+  display_name?: string;
+  description?: string;
+}
+
 export interface CLIControlRequestMessage {
   type: "control_request";
   request_id: string;
-  request: {
+  request: CLIElicitationRequest | {
     subtype: "can_use_tool";
     tool_name: string;
     input: Record<string, unknown>;
@@ -350,7 +370,9 @@ export type BrowserOutgoingMessage =
    * entering the conversation or stopping a turn in progress. `history`: the
    * earlier side questions of this view, for follow-ups (Claude only).
    */
-  | { type: "side_question"; request_id: string; question: string; history?: { question: string; response: string }[]; client_msg_id?: string };
+  | { type: "side_question"; request_id: string; question: string; history?: { question: string; response: string }[]; client_msg_id?: string }
+  /** The answer to an MCP elicitation the session was asked to show (server set to "ask"). */
+  | { type: "elicitation_response"; request_id: string; action: "accept" | "decline" | "cancel"; content?: Record<string, unknown>; client_msg_id?: string };
 
 /** Messages the bridge sends to the browser */
 export type BrowserIncomingMessageBase =
@@ -409,6 +431,14 @@ export type BrowserIncomingMessageBase =
   | { type: "mcp_auth"; serverName: string; authUrl?: string; done?: boolean; error?: string }
   | { type: "session_phase"; phase: SessionPhase; previousPhase: SessionPhase }
   | { type: "prompt_suggestion"; suggestions: string[] }
+  /**
+   * An MCP server asks something during a tool call. From an adapter to the
+   * bridge (which decides: mcp-elicitation.ts), and from the bridge to the
+   * browsers only when the server is set to "ask" in an interactive session.
+   */
+  | { type: "elicitation_request"; request: ElicitationRequest; expires_at?: number }
+  /** An elicitation shown to the browsers was answered, declined on timeout, or withdrawn. */
+  | { type: "elicitation_resolved"; request_id: string; action: "accept" | "decline" | "cancel"; reason: "answered" | "timeout" | "cancelled" }
   /** Part of a side question's answer, as it is written (Codex streams it). */
   | { type: "side_question_delta"; request_id: string; delta: string }
   /** A side question's answer, or why there is none. */

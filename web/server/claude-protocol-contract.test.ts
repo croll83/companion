@@ -69,3 +69,27 @@ describe("Claude protocol compatibility (offline Agent SDK snapshot)", () => {
     }
   });
 });
+
+// MCP elicitations (a server asking during a tool call): unanswered, the CLI
+// waits forever, so the adapter must read the request and write the answer
+// exactly as the SDK defines them (focused excerpt, SDK 0.3.341 + CLI 2.1.326).
+describe("Claude MCP elicitation contract", () => {
+  const snap = readSnapshot("server/protocol/claude-upstream/elicitation.d.ts.txt");
+  const body = (alias: string) => snap.match(new RegExp(`declare type ${alias} = \\{([\\s\\S]*?)\\n\\};`))?.[1] ?? "";
+
+  it("keeps the request fields the adapter reads", () => {
+    const req = body("SDKControlElicitationRequest");
+    expect(req).toContain("subtype: 'elicitation';");
+    for (const field of ["mcp_server_name: string;", "message: string;", "mode?: 'form' | 'url';", "url?: string;", "requested_schema?: Record<string, unknown>;", "property_order?: string[];", "title?: string;", "description?: string;"]) {
+      expect(req).toContain(field);
+    }
+  });
+
+  it("answers with {action, content?}", () => {
+    const res = body("SDKControlElicitationResponse");
+    expect(res).toContain("action: 'accept' | 'decline' | 'cancel';");
+    expect(res).toContain("content?: Record<string, unknown>;");
+    expect(snap).toContain("export declare type ElicitationResult = ElicitResult;");
+  });
+});
+

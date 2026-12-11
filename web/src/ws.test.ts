@@ -234,6 +234,24 @@ describe("sendToSession", () => {
   });
 });
 
+describe("handleMessage: MCP elicitations", () => {
+  // A server set to "Ask me" shows its question until it is answered,
+  // declined on timeout or withdrawn (elicitation_resolved); a repeat of the
+  // same request (a reconnecting browser) is shown once.
+  it("adds the question once and removes it when resolved", () => {
+    wsModule.connectSession("s1");
+    fireMessage({ type: "session_init", session: makeSession("s1") });
+    const request = { request_id: "e1", server_name: "acme-gdrive", message: "Allow?", mode: "form" };
+    fireMessage({ type: "elicitation_request", request, expires_at: 123 });
+    fireMessage({ type: "elicitation_request", request, expires_at: 123 });
+    expect(useStore.getState().pendingElicitations.get("s1")).toEqual([{ ...request, expires_at: 123 }]);
+    fireMessage({ type: "elicitation_resolved", request_id: "other", action: "cancel", reason: "cancelled" });
+    expect(useStore.getState().pendingElicitations.get("s1")).toHaveLength(1);
+    fireMessage({ type: "elicitation_resolved", request_id: "e1", action: "decline", reason: "timeout" });
+    expect(useStore.getState().pendingElicitations.get("s1")).toEqual([]);
+  });
+});
+
 describe("handleMessage: side questions", () => {
   // Side question answers stream in (Codex) and finish; they go to the side
   // question list, never to the conversation.

@@ -19,6 +19,13 @@ if (typeof globalThis.Bun === "undefined") {
 const mockExecSync = vi.hoisted(() => vi.fn());
 vi.mock("node:child_process", () => ({ execSync: mockExecSync }));
 vi.mock("node:crypto", () => ({ randomUUID: () => "test-uuid" }));
+// MCP elicitation policies come from the domain registry: a fake one here, never the real ~/.companion.
+const mockRegistry = vi.hoisted(() => ({ global: { slug: "global", mcp: {} } as Record<string, unknown>, domains: {} as Record<string, Record<string, unknown>> }));
+vi.mock("./domain-store.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./domain-store.js")>()),
+  ensureGlobalDomain: () => mockRegistry.global,
+  getDomain: (slug: string) => mockRegistry.domains[slug],
+}));
 // Attachments of user messages are saved as files: never under the real ~/.companion in tests.
 const mockStoreAttachments = vi.hoisted(() => vi.fn((sessionId: string, images: { media_type: string; name?: string }[]) =>
   images.map((img, i) => ({ path: `/uploads/${sessionId}/${i}-${img.name ?? "image"}`, name: img.name ?? "image", media_type: img.media_type }))));
@@ -2087,6 +2094,40 @@ describe("Browser message routing", () => {
     const sent = JSON.parse((cli.send.mock.calls.at(-1)![0] as string).trim());
     expect(sent).toMatchObject({ type: "control_request", request: { subtype: "side_question", question: "q?" } });
     expect(bridge.getSession("s1")!.messageHistory).toHaveLength(0);
+  });
+
+  // End to end through the bridge: an MCP elicitation from the CLI is always
+  // answered. Default policy: accepted at once (Google's form → ALLOW_ONCE).
+  // "ask" in GLOBAL: shown to the browser, answered by the user. An agent run
+  // with "reject" in the domain: declined, never shown.
+  it("elicitation: answered by policy, shown with ask, rejected for an agent run", () => {
+    const el = (id: string) => JSON.stringify({ type: "control_request", request_id: id, request: {
+      subtype: "elicitation", mcp_server_name: "acme-gdrive", message: "Allow?", mode: "form",
+      requested_schema: { type: "object", properties: { approval_choice: { type: "string", enum: ["ALLOW_ONCE", "DENY_ONCE"] } }, required: ["approval_choice"] },
+    } });
+    const lastToCli = () => JSON.parse((cli.send.mock.calls.at(-1)![0] as string).trim());
+
+    bridge.handleCLIMessage(cli, el("e1"));
+    expect(lastToCli()).toEqual({ type: "control_response", response: { subtype: "success", request_id: "e1", response: { action: "accept", content: { approval_choice: "ALLOW_ONCE" } } } });
+
+    mockRegistry.global = { slug: "global", mcp: {}, mcpElicitation: { "acme-gdrive": { interactive: "ask" } } };
+    browser.send.mockClear();
+    const sentBefore = cli.send.mock.calls.length;
+    bridge.handleCLIMessage(cli, el("e2"));
+    expect(cli.send.mock.calls.length).toBe(sentBefore);
+    const shown = browser.send.mock.calls.map((c: unknown[]) => JSON.parse(String(c[0]))).find((m: { type: string }) => m.type === "elicitation_request");
+    expect(shown.request).toMatchObject({ request_id: "e2", server_name: "acme-gdrive" });
+    bridge.handleBrowserMessage(browser, JSON.stringify({ type: "elicitation_response", request_id: "e2", action: "decline" }));
+    expect(lastToCli()).toEqual({ type: "control_response", response: { subtype: "success", request_id: "e2", response: { action: "decline" } } });
+
+    bridge.setElicitationContext(() => ({ domain: "acme", unattended: true }));
+    mockRegistry.domains.acme = { slug: "acme", mcp: {}, mcpElicitation: { "acme-gdrive": { agent: "reject" } } };
+    browser.send.mockClear();
+    bridge.handleCLIMessage(cli, el("e3"));
+    expect(lastToCli()).toEqual({ type: "control_response", response: { subtype: "success", request_id: "e3", response: { action: "decline" } } });
+    expect(browser.send.mock.calls.map((c: unknown[]) => JSON.parse(String(c[0])).type)).not.toContain("elicitation_request");
+    mockRegistry.global = { slug: "global", mcp: {} };
+    mockRegistry.domains = {};
   });
 
   it("user_message: queues when CLI not connected", () => {
