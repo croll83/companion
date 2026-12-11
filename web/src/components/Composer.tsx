@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback, useMemo } from "react";
+import { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from "react";
 import { appendQuotes, isQuoteLine } from "../utils/quote.js";
 import { QuoteHighlight, DRAFT_TEXT_CLASS } from "./QuoteHighlight.js";
 import { useStore } from "../store.js";
@@ -129,6 +129,14 @@ export function Composer({ sessionId }: { sessionId: string }) {
   // Passages picked with "Quote" in the chat (QuoteSelectionButton): added to
   // the draft as blockquotes, the caret after them for the comment.
   const hasQuote = text.split("\n").some(isQuoteLine);
+  // The colored copy shows the lines the textarea shows: copy its scroll
+  // after every render, before paint. onScroll alone misses the copy
+  // appearing on an already scrolled draft (a "> " typed at the end).
+  useLayoutEffect(() => {
+    const mirror = highlightRef.current;
+    const ta = textareaRef.current;
+    if (mirror && ta && mirror.scrollTop !== ta.scrollTop) mirror.scrollTop = ta.scrollTop;
+  });
   const queuedQuotes = useStore((s) => s.quoteDrafts.get(sessionId));
   useEffect(() => {
     if (!queuedQuotes?.length) return;
@@ -721,7 +729,7 @@ export function Composer({ sessionId }: { sessionId: string }) {
                     ? "Add to what it's doing now... (/ + @)"
                     : "Type a message... (/ + @)"}
                 rows={1}
-                className={`relative w-full ${DRAFT_TEXT_CLASS} bg-transparent resize-none outline-none placeholder:text-cc-muted overflow-y-auto ${
+                className={`relative block w-full ${DRAFT_TEXT_CLASS} bg-transparent resize-none outline-none placeholder:text-cc-muted overflow-y-auto ${
                   hasQuote ? "text-transparent caret-cc-fg [scrollbar-gutter:stable]" : "text-cc-fg"
                 }`}
                 style={{ minHeight: "36px", maxHeight: "200px" }}

@@ -15,6 +15,13 @@ const BUTTON_HEIGHT = 32;
  * kept, so the click still quotes it.
  */
 const LINGER_MS = 400;
+/**
+ * How long a selection must stay still before the button shows. While the
+ * user drags (mouse, or a phone's selection handle) the button stays hidden:
+ * shown under the selection it sat right in the path of the drag, which then
+ * selected the button itself.
+ */
+const SETTLE_MS = 250;
 
 /** The passage selected inside one assistant message, and where it is on screen. */
 function readSelection(): { text: string; rect: DOMRect } | null {
@@ -48,13 +55,27 @@ export function QuoteSelectionButton({ sessionId }: { sessionId: string }) {
   const [spot, setSpot] = useState<Spot | null>(null);
   const passage = useRef("");
   const hideTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const showTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  /** A mouse button is held: a selection is being dragged. */
+  const dragging = useRef(false);
 
-  const update = useCallback(() => {
+  /** Show the button for the current selection, if it is in an answer. */
+  const show = useCallback(() => {
+    const found = readSelection();
+    if (!found) return;
+    passage.current = found.text;
+    setSpot(spotFor(found.rect));
+  }, []);
+
+  const onSelectionChange = useCallback(() => {
+    clearTimeout(showTimer.current);
     const found = readSelection();
     if (found) {
       clearTimeout(hideTimer.current);
       passage.current = found.text;
-      setSpot(spotFor(found.rect));
+      // The selection is changing: out of the way until it stops.
+      setSpot(null);
+      if (!dragging.current) showTimer.current = setTimeout(show, SETTLE_MS);
       return;
     }
     clearTimeout(hideTimer.current);
@@ -62,26 +83,46 @@ export function QuoteSelectionButton({ sessionId }: { sessionId: string }) {
       passage.current = "";
       setSpot(null);
     }, LINGER_MS);
-  }, []);
+  }, [show]);
 
   useEffect(() => {
-    document.addEventListener("selectionchange", update);
-    // The chat scrolls under a fixed button: follow the selection.
-    window.addEventListener("scroll", update, true);
-    window.addEventListener("resize", update);
-    return () => {
-      document.removeEventListener("selectionchange", update);
-      window.removeEventListener("scroll", update, true);
-      window.removeEventListener("resize", update);
-      clearTimeout(hideTimer.current);
+    const down = (e: PointerEvent) => { if (e.pointerType === "mouse" && e.button === 0) dragging.current = true; };
+    const up = () => {
+      if (!dragging.current) return;
+      dragging.current = false;
+      clearTimeout(showTimer.current);
+      show();
     };
-  }, [update]);
+    // The chat scrolls under a fixed button: follow the selection.
+    const follow = () => setSpot((current) => {
+      if (!current) return current;
+      const found = readSelection();
+      return found ? spotFor(found.rect) : current;
+    });
+    document.addEventListener("selectionchange", onSelectionChange);
+    document.addEventListener("pointerdown", down, true);
+    document.addEventListener("pointerup", up, true);
+    document.addEventListener("pointercancel", up, true);
+    window.addEventListener("scroll", follow, true);
+    window.addEventListener("resize", follow);
+    return () => {
+      document.removeEventListener("selectionchange", onSelectionChange);
+      document.removeEventListener("pointerdown", down, true);
+      document.removeEventListener("pointerup", up, true);
+      document.removeEventListener("pointercancel", up, true);
+      window.removeEventListener("scroll", follow, true);
+      window.removeEventListener("resize", follow);
+      clearTimeout(hideTimer.current);
+      clearTimeout(showTimer.current);
+    };
+  }, [onSelectionChange, show]);
 
   if (!spot) return null;
 
   const quote = () => {
     const text = passage.current;
     clearTimeout(hideTimer.current);
+    clearTimeout(showTimer.current);
     passage.current = "";
     setSpot(null);
     if (!text) return;
@@ -97,7 +138,7 @@ export function QuoteSelectionButton({ sessionId }: { sessionId: string }) {
       onMouseDown={(e) => e.preventDefault()}
       onClick={quote}
       style={{ position: "fixed", top: spot.top, left: spot.left, width: BUTTON_WIDTH, height: BUTTON_HEIGHT }}
-      className="z-50 inline-flex items-center justify-center gap-1.5 rounded-lg bg-cc-card border border-cc-border shadow-lg text-[12px] font-medium text-cc-fg hover:bg-cc-hover cursor-pointer animate-[fadeSlideIn_0.15s_ease-out]"
+      className="z-50 select-none inline-flex items-center justify-center gap-1.5 rounded-lg bg-cc-card border border-cc-border shadow-lg text-[12px] font-medium text-cc-fg hover:bg-cc-hover cursor-pointer animate-[fadeSlideIn_0.15s_ease-out]"
     >
       <svg viewBox="0 0 16 16" fill="currentColor" className="w-3.5 h-3.5 text-cc-primary" aria-hidden="true">
         <path d="M3 4.5A1.5 1.5 0 014.5 3h2A1.5 1.5 0 018 4.5v2.2c0 2.6-1.3 4.6-3.6 5.3a.5.5 0 01-.3-.95C5.3 10.6 6 9.6 6.1 8H4.5A1.5 1.5 0 013 6.5v-2zm6 0A1.5 1.5 0 0110.5 3h2A1.5 1.5 0 0114 4.5v2.2c0 2.6-1.3 4.6-3.6 5.3a.5.5 0 01-.3-.95c1.2-.45 1.9-1.45 2-3.05h-1.6A1.5 1.5 0 019 6.5v-2z" />

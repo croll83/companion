@@ -1323,6 +1323,18 @@ describe("Composer quotes", () => {
     expect(textarea.className).toContain("text-cc-fg");
   });
 
+  it("starts the colored copy at the textarea's scroll when a quote is typed in a long draft", () => {
+    setupMockStore();
+    const { container } = render(<Composer sessionId="s1" />);
+    const textarea = container.querySelector("textarea")!;
+    // Block, so its wrapper (and the copy, inset-0) is exactly as tall as it.
+    expect(textarea.className).toContain("block");
+    fireEvent.change(textarea, { target: { value: "long draft\n".repeat(20) } });
+    textarea.scrollTop = 120;
+    fireEvent.change(textarea, { target: { value: `${"long draft\n".repeat(20)}> quoted` } });
+    expect(screen.getByTestId("quote-highlight").scrollTop).toBe(120);
+  });
+
   it("scrolls the colored copy with the textarea", () => {
     setupMockStore();
     mockStoreState.quoteDrafts = new Map([["s1", ["long"]]]);

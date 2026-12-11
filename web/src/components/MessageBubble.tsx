@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useMemo, type ComponentProps } from "react";
+import { createContext, useContext, useEffect, useRef, useState, useMemo, type ComponentProps } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { ChatMessage, ContentBlock } from "../types.js";
@@ -8,6 +8,7 @@ import { RefusalBanner } from "./RefusalBanner.js";
 import { useStore } from "../store.js";
 import { localImagePath, parseLocalFileLink } from "../utils/local-file-link.js";
 import { LocalImage } from "./LocalImage.js";
+import { copyTextDeferred } from "../utils/clipboard.js";
 import {
   formatMessageTime,
   formatMessageTooltip,
@@ -364,36 +365,67 @@ function MarkdownImage({ src, alt, baseDir }: { src?: string; alt?: string; base
 
 const INLINE_CODE_CLASS = "px-1.5 py-0.5 rounded-md text-[12.5px] font-mono-code border";
 
+/** How long a click waits to see whether it starts a double click (which selects, not copies). */
+export const INLINE_CODE_CLICK_DELAY_MS = 250;
+
 /**
  * Inline code (a path, an address, a command): a click or a tap copies it,
  * like in Telegram. Not when it is part of a link (the link wins) or when the
- * click ends a text selection (the user is selecting, maybe to quote).
+ * click ends a text selection (the user is selecting, maybe to quote). A
+ * click waits a moment before copying: a double or triple click selects part
+ * of the code and must leave the clipboard alone. The keyboard copies at once.
  */
 function InlineCode({ children }: { children?: React.ReactNode }) {
   const inLink = useContext(InLink);
   const [copied, setCopied] = useState(false);
+  const pending = useRef<(() => void) | null>(null);
+  useEffect(() => () => pending.current?.(), []);
   if (inLink) return <code className={`${INLINE_CODE_CLASS} bg-cc-fg/[0.06] border-cc-border/40`}>{children}</code>;
-  const copy = (target: HTMLElement) => {
-    const selected = window.getSelection?.()?.toString() ?? "";
-    if (selected.trim()) return;
-    const text = target.closest("code")?.textContent ?? "";
-    if (!text) return;
-    void navigator.clipboard.writeText(text).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    });
+
+  const selecting = () => !!window.getSelection?.()?.toString().trim();
+  const flash = (ok: boolean) => {
+    if (!ok) return;
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
   };
+  const textOf = (target: HTMLElement) => target.closest("code")?.textContent ?? "";
+
+  const onClick = (e: React.MouseEvent<HTMLElement>) => {
+    // The second click of a double click: the browser selects a word, cancel the copy.
+    if (e.detail > 1) {
+      pending.current?.();
+      return;
+    }
+    if (selecting()) return;
+    const text = textOf(e.currentTarget);
+    if (!text) return;
+    pending.current?.();
+    let settle: (value: string | null) => void = () => {};
+    const later = new Promise<string | null>((resolve) => { settle = resolve; });
+    const timer = setTimeout(() => {
+      pending.current = null;
+      settle(selecting() ? null : text);
+    }, INLINE_CODE_CLICK_DELAY_MS);
+    pending.current = () => {
+      clearTimeout(timer);
+      pending.current = null;
+      settle(null);
+    };
+    void copyTextDeferred(later).then(flash);
+  };
+
   return (
     <code
       role="button"
       tabIndex={0}
       title={copied ? "Copied" : "Copy"}
       aria-label={copied ? "Copied" : undefined}
-      onClick={(e) => copy(e.currentTarget)}
+      onClick={onClick}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
-          copy(e.currentTarget);
+          const text = textOf(e.currentTarget);
+          if (text) void navigator.clipboard.writeText(text).then(() => flash(true));
         }
       }}
       data-copied={copied || undefined}
