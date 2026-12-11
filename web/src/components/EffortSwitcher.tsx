@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useStore } from "../store.js";
+import { ToolbarMenu } from "./ToolbarMenu.js";
 import { sendToSession } from "../ws.js";
 import { getEffortLevels, DEFAULT_EFFORT, effortLabel } from "../utils/backends.js";
 import { localEffortLabel, useLocalSession } from "../utils/local-session.js";
@@ -19,6 +20,7 @@ interface EffortSwitcherProps {
 export function EffortSwitcher({ sessionId }: EffortSwitcherProps) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const close = useCallback(() => setOpen(false), []);
 
   const sdkSession = useStore((s) =>
     s.sdkSessions.find((sdk) => sdk.sessionId === sessionId) || null,
@@ -62,28 +64,6 @@ export function EffortSwitcher({ sessionId }: EffortSwitcherProps) {
     [sessionId, currentEffort],
   );
 
-  // Close on click outside
-  useEffect(() => {
-    if (!open) return;
-    const onClick = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", onClick);
-    return () => document.removeEventListener("mousedown", onClick);
-  }, [open]);
-
-  // Close on Escape
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open]);
-
   // Hide for Codex, when disconnected, or when the model doesn't support effort.
   if (!cliConnected || levels.length === 0) {
     return null;
@@ -115,11 +95,7 @@ export function EffortSwitcher({ sessionId }: EffortSwitcherProps) {
       </button>
 
       {open && (
-        <div
-          className="absolute right-0 bottom-full mb-1 z-50 min-w-[140px] rounded-lg border border-cc-separator bg-cc-bg shadow-lg overflow-hidden"
-          role="listbox"
-          aria-label="Select reasoning effort"
-        >
+        <ToolbarMenu anchorRef={containerRef} onClose={close} label="Select reasoning effort" className="min-w-[140px]">
           {levels.map((level) => (
             <button
               key={level}
@@ -140,7 +116,7 @@ export function EffortSwitcher({ sessionId }: EffortSwitcherProps) {
               )}
             </button>
           ))}
-        </div>
+        </ToolbarMenu>
       )}
     </div>
   );

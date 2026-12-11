@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useStore } from "../store.js";
+import { ToolbarMenu } from "./ToolbarMenu.js";
 import { sendToSession } from "../ws.js";
 import { api } from "../api.js";
 import { getModelsForBackend, toModelOptions } from "../utils/backends.js";
@@ -13,6 +14,7 @@ interface ModelSwitcherProps {
 export function ModelSwitcher({ sessionId }: ModelSwitcherProps) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const close = useCallback(() => setOpen(false), []);
 
   const sdkSession = useStore((s) =>
     s.sdkSessions.find((sdk) => sdk.sessionId === sessionId) || null,
@@ -63,30 +65,6 @@ export function ModelSwitcher({ sessionId }: ModelSwitcherProps) {
     [sessionId, currentModel],
   );
 
-  // Close on click outside
-  useEffect(() => {
-    if (!open) return;
-    const onClick = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", onClick);
-    return () => document.removeEventListener("mousedown", onClick);
-  }, [open]);
-
-  // Close on Escape
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setOpen(false);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open]);
-
   // Both backends switch model by relaunching on the resumed conversation
   // (see ws-bridge set_model). Hidden only while there is no live CLI.
   // A local session keeps its model (the header badge shows it): switching to a
@@ -117,11 +95,7 @@ export function ModelSwitcher({ sessionId }: ModelSwitcherProps) {
       </button>
 
       {open && (
-        <div
-          className="absolute right-0 bottom-full mb-1 z-50 min-w-[160px] rounded-lg border border-cc-separator bg-cc-bg shadow-lg overflow-hidden"
-          role="listbox"
-          aria-label="Select model"
-        >
+        <ToolbarMenu anchorRef={containerRef} onClose={close} label="Select model" className="min-w-[160px]">
           {models.map((model) => (
             <button
               key={model.value}
@@ -143,7 +117,7 @@ export function ModelSwitcher({ sessionId }: ModelSwitcherProps) {
               )}
             </button>
           ))}
-        </div>
+        </ToolbarMenu>
       )}
     </div>
   );
