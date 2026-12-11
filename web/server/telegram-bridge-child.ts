@@ -295,7 +295,7 @@ class SessionBridge {
     try { m = JSON.parse(raw); } catch { return; }
     if (m.type === "session_init" && m.session?.cwd) this.cwd = m.session.cwd;
     // Any sign the CLI actually picked the turn up (see FIRST_ACTIVITY_MS).
-    if (this.turn && (m.type === "assistant" || m.type === "stream_event" || m.type === "system_event" || m.type === "result" || m.type === "permission_request")) {
+    if (this.turn && (m.type === "assistant" || m.type === "stream_event" || m.type === "system_event" || m.type === "result" || m.type === "permission_request" || m.type === "elicitation_request")) {
       this.turn.sawActivity = true;
       this.bumpStall();
     }

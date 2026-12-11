@@ -1,4 +1,5 @@
 import type { ServerWebSocket } from "bun";
+import type { ElicitationRequest } from "./mcp-elicitation.js";
 import type {
   BackendType,
   BrowserIncomingMessage,
@@ -45,6 +46,8 @@ export interface Session {
   browserSockets: Set<ServerWebSocket<SocketData>>;
   state: SessionState;
   pendingPermissions: Map<string, PermissionRequest>;
+  /** MCP elicitations shown to the browsers and not answered yet (ws-bridge-elicitation.ts). Not persisted. */
+  pendingElicitations?: Map<string, PendingElicitation>;
   messageHistory: BrowserIncomingMessage[];
   pendingMessages: string[];
   nextEventSeq: number;
@@ -116,3 +119,10 @@ export function makeDefaultState(
     aiValidationAutoDeny: getSettings().aiValidationAutoDeny,
   };
 }
+
+export interface PendingElicitation {
+  request: ElicitationRequest;
+  expiresAt: number;
+  timer: ReturnType<typeof setTimeout>;
+}
+

@@ -1397,14 +1397,16 @@ describe("CodexAdapter", () => {
     expect(allWritten).not.toContain('"sandbox":"dangerFullAccess"');
   });
 
-  // All Codex modes map to approvalPolicy="never" for full autonomy (no permission prompts).
+  // All Codex modes ask nothing (full autonomy, as "never" did) except MCP
+  // elicitations, which the granular policy forwards so Companion answers
+  // them per server: with "never" Codex declined them all by itself.
   it.each([
-    { approvalMode: "bypassPermissions", expected: "never" },
-    { approvalMode: "plan", expected: "never" },
-    { approvalMode: "acceptEdits", expected: "never" },
-    { approvalMode: "default", expected: "never" },
-    { approvalMode: undefined, expected: "never" },
-  ])("maps approvalMode=$approvalMode to kebab-case approvalPolicy=$expected", async ({ approvalMode, expected }) => {
+    { approvalMode: "bypassPermissions" },
+    { approvalMode: "plan" },
+    { approvalMode: "acceptEdits" },
+    { approvalMode: "default" },
+    { approvalMode: undefined },
+  ])("maps approvalMode=$approvalMode to the granular policy that only forwards MCP elicitations", async ({ approvalMode }) => {
     const mock = createMockProcess();
 
     new CodexAdapter(mock.proc as never, "test-session", {
@@ -1417,7 +1419,7 @@ describe("CodexAdapter", () => {
     await new Promise((r) => setTimeout(r, 50));
 
     const allWritten = mock.stdin.chunks.join("");
-    expect(allWritten).toContain(`"approvalPolicy":"${expected}"`);
+    expect(allWritten).toContain('"approvalPolicy":{"granular":{"mcp_elicitations":true,"rules":false,"sandbox_approval":false}}');
     // Reject camelCase variants
     expect(allWritten).not.toContain('"approvalPolicy":"unlessTrusted"');
     expect(allWritten).not.toContain('"approvalPolicy":"onFailure"');
@@ -1604,6 +1606,46 @@ describe("CodexAdapter", () => {
     expect(input[0].text).toContain("`/up/s/9-dati.csv` (dati.csv, text/csv, 3 byte)");
   });
 
+  // ── MCP elicitations ─────────────────────────────────────────────────────────
+
+  // With the granular policy Codex forwards MCP elicitations (probed on
+  // codex-cli 0.177): Codex's own MCP tool approval first (marked in _meta),
+  // then the server's question. Both reach the bridge normalized; the answer
+  // goes back as {action, content} (null content when declining).
+  it("hands MCP elicitations to the bridge and answers them by JSON-RPC id", async () => {
+    const mock = createMockProcess();
+    const adapter = new CodexAdapter(mock.proc as never, "test-session", { model: "gpt-6.2-sol", cwd: "/workspace" });
+    const msgs: any[] = [];
+    adapter.onBrowserMessage((m) => msgs.push(m));
+    await new Promise((r) => setTimeout(r, 50));
+    mock.stdout.push(JSON.stringify({ id: 1, result: { userAgent: "codex" } }) + "\n");
+    await new Promise((r) => setTimeout(r, 50));
+    mock.stdout.push(JSON.stringify({ id: 2, result: { thread: { id: "thr_1" } } }) + "\n");
+    await new Promise((r) => setTimeout(r, 50));
+
+    mock.stdout.push(JSON.stringify({ id: 70, method: "mcpServer/elicitation/request", params: { threadId: "thr_1", serverName: "acme-gdrive", mode: "form", message: "Allow the acme-gdrive MCP server to run tool \"list_recent_files\"?", requestedSchema: { type: "object", properties: {} }, _meta: { codex_approval_kind: "mcp_tool_call", tool_name: "list_recent_files" } } }) + "\n");
+    mock.stdout.push(JSON.stringify({ id: 71, method: "mcpServer/elicitation/request", params: { threadId: "thr_1", serverName: "acme-gdrive", mode: "openai/form", message: "Allow?", requestedSchema: { type: "object", properties: { approval_choice: { type: "string", enum: ["ALLOW_ONCE"] } }, required: ["approval_choice"] } } }) + "\n");
+    mock.stdout.push(JSON.stringify({ id: 72, method: "mcpServer/elicitation/request", params: { threadId: "thr_1", serverName: "x", mode: "url", message: "Sign in", url: "https://example.com/a", elicitationId: "e" } }) + "\n");
+    await new Promise((r) => setTimeout(r, 50));
+    const reqs = msgs.filter((m) => m.type === "elicitation_request").map((m) => m.request);
+    expect(reqs[0]).toMatchObject({ request_id: "codex-elicitation-70", server_name: "acme-gdrive", mode: "form", origin: "tool-approval" });
+    expect(reqs[1]).toMatchObject({ request_id: "codex-elicitation-71", mode: "form", origin: "server", requested_schema: { required: ["approval_choice"] } });
+    expect(reqs[2]).toMatchObject({ request_id: "codex-elicitation-72", mode: "url", url: "https://example.com/a" });
+    expect(msgs.some((m) => m.type === "error")).toBe(false);
+
+    adapter.send({ type: "elicitation_response", request_id: "codex-elicitation-70", action: "accept", content: {} });
+    adapter.send({ type: "elicitation_response", request_id: "codex-elicitation-71", action: "accept", content: { approval_choice: "ALLOW_ONCE" } });
+    adapter.send({ type: "elicitation_response", request_id: "codex-elicitation-72", action: "decline" });
+    adapter.send({ type: "elicitation_response", request_id: "codex-elicitation-99", action: "accept" });
+    await new Promise((r) => setTimeout(r, 20));
+    const answers = mock.stdin.chunks.join("").split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((m) => [70, 71, 72, 99].includes(m.id));
+    expect(answers).toEqual([
+      { jsonrpc: "2.0", id: 70, result: { action: "accept", content: {} } },
+      { jsonrpc: "2.0", id: 71, result: { action: "accept", content: { approval_choice: "ALLOW_ONCE" } } },
+      { jsonrpc: "2.0", id: 72, result: { action: "decline", content: null } },
+    ].map((a) => expect.objectContaining({ id: a.id, result: a.result })));
+  });
+
   // ── Side questions ("/btw") ──────────────────────────────────────────────────
 
   // thread/sample answers from the thread without adding a turn, also while a
@@ -1717,7 +1759,7 @@ describe("CodexAdapter", () => {
       threadId: "thr_source",
       model: "gpt-5.3-codex",
       cwd: "/workspace",
-      approvalPolicy: "never",
+      approvalPolicy: { granular: { mcp_elicitations: true, rules: false, sandbox_approval: false } },
       sandbox: "workspace-write",
       developerInstructions: "Linear context",
       excludeTurns: true,

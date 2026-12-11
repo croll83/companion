@@ -1,0 +1,38 @@
+// Excerpt for the MCP elicitation contract tests (claude-protocol-contract/drift).
+// From @anthropic-ai/claude-agent-sdk@0.3.341 package/sdk.d.ts (line endings normalized):
+
+declare type SDKControlElicitationRequest = {
+    subtype: 'elicitation';
+    mcp_server_name: string;
+    message: string;
+    mode?: 'form' | 'url';
+    url?: string;
+    elicitation_id?: string;
+    requested_schema?: Record<string, unknown>;
+    /**
+     * requested_schema.properties' top-level keys in the order the MCP server listed them; absent for URL mode and when the schema has no properties object. For a host whose transport keeps no JSON object key order (a protobuf Struct, say). Names that look like array indices ("0", "1", …) come first, in JavaScript's object key order.
+     */
+    property_order?: string[];
+    /**
+     * Permission-display title from the MCP server's _meta['anthropic/permissionDisplay']. Mirrors can_use_tool.title so SDK consumers can render elicitation-driven permission prompts with structured headers instead of parsing `message`.
+     */
+    title?: string;
+    /**
+     * Short tool/server label from _meta['anthropic/permissionDisplay'].displayName. Mirrors can_use_tool.display_name.
+     */
+    display_name?: string;
+    /**
+     * Permission-display subtitle from _meta['anthropic/permissionDisplay'].description. Mirrors can_use_tool.description.
+     */
+    description?: string;
+};
+
+export declare type ElicitationResult = ElicitResult;
+
+// ElicitResult (@modelcontextprotocol/sdk) as the installed CLI (2.1.326) validates the answer,
+// zod schema found in the binary, described as "Response from the SDK consumer for an elicitation request":
+// { action: 'accept' | 'decline' | 'cancel'; content?: Record<string, unknown> }
+declare type SDKControlElicitationResponse = {
+    action: 'accept' | 'decline' | 'cancel';
+    content?: Record<string, unknown>;
+};

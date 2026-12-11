@@ -54,6 +54,14 @@ import { isSessionWorking, isTurnInFlight, liveBackgroundWork, noteWorkFromCliMe
 import { getCodexEffortLevels, getCodexDefaultEffort } from "./codex-models.js";
 import { log } from "./logger.js";
 import { storeMessageAttachments } from "./attachment-store.js";
+import {
+  cancelElicitation,
+  clearElicitations,
+  handleElicitationAnswer,
+  handleElicitationRequest,
+  pendingElicitationMessages,
+  type ElicitationContext,
+} from "./ws-bridge-elicitation.js";
 
 // ─── Bridge ───────────────────────────────────────────────────────────────────
 
@@ -99,6 +107,8 @@ export class WsBridge {
   private isArchived: (sessionId: string) => boolean = () => false;
   /** Whether a session runs on a local provider; see setLocalCheck. */
   private isLocal: (sessionId: string) => boolean = () => false;
+  /** A session's domain and whether it is an unattended agent run (the launcher's record): picks the MCP elicitation policy. */
+  private elicitationContext: (sessionId: string) => ElicitationContext = () => ({ unattended: false });
   private userMsgCounter = 0;
   private static readonly GIT_SESSION_KEYS: GitSessionKey[] = [
     "git_branch",
@@ -184,6 +194,14 @@ export class WsBridge {
    */
   setLocalCheck(isLocal: (sessionId: string) => boolean): void {
     this.isLocal = isLocal;
+  }
+
+  setElicitationContext(context: (sessionId: string) => ElicitationContext): void {
+    this.elicitationContext = context;
+  }
+
+  private elicitationDeps() {
+    return { context: this.elicitationContext, broadcast: this.broadcastToBrowsers.bind(this) };
   }
 
   setRecorder(recorder: RecorderManager): void {
@@ -664,6 +682,12 @@ export class WsBridge {
         }
       }
 
+      // -- elicitation_request: an MCP server asks something; always answered (ws-bridge-elicitation.ts)
+      if (msg.type === "elicitation_request") {
+        handleElicitationRequest(session, adapter, msg.request, this.elicitationDeps());
+        return;
+      }
+
       // -- permission_request: AI validation, add to pending ---------------
       if (msg.type === "permission_request") {
         const perm = msg.request;
@@ -698,6 +722,8 @@ export class WsBridge {
       if (msg.type === "permission_cancelled") {
         const reqId = (msg as { request_id: string }).request_id;
         session.pendingPermissions.delete(reqId);
+        // The CLI withdraws an elicitation the same way.
+        cancelElicitation(session, reqId, this.elicitationDeps());
         // If no more pending permissions, transition back to streaming
         if (session.pendingPermissions.size === 0 && session.stateMachine.phase === "awaiting_permission") {
           session.stateMachine.transition("streaming", "permission_cancelled");
@@ -742,6 +768,8 @@ export class WsBridge {
         console.log(`[ws-bridge] Ignoring stale disconnect for session ${sessionId} (adapter replaced)`);
         return;
       }
+      // Questions to a backend that is gone can no longer be answered.
+      clearElicitations(session, this.elicitationDeps());
 
       if (adapter instanceof ClaudeAdapter) {
         // ws transport: the CLI WebSocket close (handleCLIClose) owns the
@@ -1229,6 +1257,7 @@ export class WsBridge {
     for (const perm of session.pendingPermissions.values()) {
       this.sendToBrowser(ws, { type: "permission_request", request: perm });
     }
+    for (const question of pendingElicitationMessages(session)) this.sendToBrowser(ws, question);
 
     // Send a per-socket disconnect snapshot when the session is dead. The state
     // machine is the source of truth here, NOT `!!session.backendAdapter` — a
@@ -1589,6 +1618,12 @@ export class WsBridge {
     }
 
     // -- user_message: store in history before delegating to adapter ------
+    // The user's answer to an MCP elicitation the session showed: never queued.
+    if (msg.type === "elicitation_response") {
+      handleElicitationAnswer(session, session.backendAdapter, msg, this.elicitationDeps());
+      return;
+    }
+
     // A side question needs a live CLI: unlike a message it is not queued
     // (nor does it relaunch the session), it is answered now or not at all.
     if (msg.type === "side_question" && !session.backendAdapter?.isConnected()) {

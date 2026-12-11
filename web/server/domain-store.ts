@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { readElicitationChoice, type ElicitationChoice } from "./mcp-elicitation.js";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { COMPANION_HOME } from "./paths.js";
@@ -41,6 +42,14 @@ export interface DomainInfo {
    * Replaces the older `mcpDisabled` list (converted when read).
    */
   mcp: Record<string, boolean>;
+  /**
+   * What sessions answer when an MCP server asks something during a tool
+   * call (elicitation), by server name: interactive sessions "approve" or
+   * "ask", unattended agent runs "accept" or "reject". A missing server or
+   * field follows GLOBAL's choice, then the default (approve / accept): see
+   * mcp-elicitation.ts.
+   */
+  mcpElicitation?: Record<string, ElicitationChoice>;
   /** Claude only: sessions of this domain start with `--chrome`. */
   chrome: boolean;
   /**
@@ -163,6 +172,7 @@ function normalize(raw: Partial<DomainInfo> & { slug: string }): DomainInfo {
     createdAt: typeof raw.createdAt === "number" ? raw.createdAt : Date.now(),
     ...(typeof raw.description === "string" && raw.description.trim() ? { description: raw.description.trim() } : {}),
     mcp: readMcpChoices(raw),
+    ...readElicitationChoices(raw.mcpElicitation),
     chrome: raw.chrome === true,
     chromeBrowser: typeof raw.chromeBrowser === "string" && raw.chromeBrowser.trim() ? raw.chromeBrowser.trim() : "local",
     ...(raw.plugins && typeof raw.plugins === "object" ? { plugins: sanitizePlugins(raw.plugins) } : {}),
@@ -230,6 +240,50 @@ export function effectiveBrainSlug(
 ): string | null {
   if (domain && domain.brain !== undefined) return domain.brain;
   return global.brain ?? null;
+}
+
+/** The stored elicitation choices: valid entries only, the field left out when none. */
+function readElicitationChoices(raw: unknown): Pick<DomainInfo, "mcpElicitation"> {
+  if (!raw || typeof raw !== "object") return {};
+  const out: Record<string, ElicitationChoice> = {};
+  for (const [name, value] of Object.entries(raw as Record<string, unknown>)) {
+    const choice = name.trim() ? readElicitationChoice(value) : null;
+    if (choice) out[name] = choice;
+  }
+  return Object.keys(out).length ? { mcpElicitation: out } : {};
+}
+
+/**
+ * Apply a patch to the elicitation choices: {server: {interactive?, agent?}}
+ * where a field set to null (or the whole server set to null) goes back to
+ * GLOBAL's choice. Returns an error message on a bad value.
+ */
+function mergeElicitationChoices(cur: Record<string, ElicitationChoice> | undefined, patch: unknown): Record<string, ElicitationChoice> | string {
+  if (!patch || typeof patch !== "object" || Array.isArray(patch)) return "must be an object of server name → {interactive, agent}";
+  const next: Record<string, ElicitationChoice> = { ...(cur ?? {}) };
+  for (const [name, value] of Object.entries(patch as Record<string, unknown>)) {
+    if (!name.trim()) return "has an empty server name";
+    if (value === null) {
+      delete next[name];
+      continue;
+    }
+    if (!value || typeof value !== "object") return `${name}: must be {interactive, agent} or null`;
+    const v = value as Record<string, unknown>;
+    const entry: ElicitationChoice = { ...(next[name] ?? {}) };
+    if ("interactive" in v) {
+      if (v.interactive === null) delete entry.interactive;
+      else if (v.interactive === "approve" || v.interactive === "ask") entry.interactive = v.interactive;
+      else return `${name}: interactive must be "approve", "ask" or null`;
+    }
+    if ("agent" in v) {
+      if (v.agent === null) delete entry.agent;
+      else if (v.agent === "accept" || v.agent === "reject") entry.agent = v.agent;
+      else return `${name}: agent must be "accept", "reject" or null`;
+    }
+    if (Object.keys(entry).length) next[name] = entry;
+    else delete next[name];
+  }
+  return next;
 }
 
 /** The MCP on/off map; a registry from before it has a `mcpDisabled` list (all off). */
@@ -430,6 +484,8 @@ export interface DomainPatch {
   brain?: unknown;
   /** {provider, model?} or null (sessions start on the Anthropic account). Existence is checked by the route. */
   localDefault?: unknown;
+  /** Partial map server → {interactive?, agent?} | null (null = back to GLOBAL's choice): see mcp-elicitation.ts. */
+  mcpElicitation?: unknown;
 }
 
 export function updateDomain(slug: string, patch: DomainPatch): DomainResult {
@@ -458,6 +514,12 @@ export function updateDomain(slug: string, patch: DomainPatch): DomainResult {
     const merged = mergeChoices(next.mcp, patch.mcp);
     if (typeof merged === "string") return { ok: false, status: 400, error: `mcp ${merged}` };
     next.mcp = merged;
+  }
+  if (patch.mcpElicitation !== undefined) {
+    const merged = mergeElicitationChoices(next.mcpElicitation, patch.mcpElicitation);
+    if (typeof merged === "string") return { ok: false, status: 400, error: `mcpElicitation ${merged}` };
+    if (Object.keys(merged).length) next.mcpElicitation = merged;
+    else delete next.mcpElicitation;
   }
   if (patch.chrome !== undefined) {
     if (typeof patch.chrome !== "boolean") return { ok: false, status: 400, error: "chrome must be a boolean" };

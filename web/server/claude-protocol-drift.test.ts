@@ -76,3 +76,21 @@ describe("Claude ws-bridge method drift vs upstream Agent SDK snapshot", () => {
     expect(adapter).toContain('if (msg.subtype === "status")');
   });
 });
+
+// The adapter must handle the "elicitation" control request (left unanswered,
+// the tool call waits forever) and write the answer the SDK defines.
+describe("Claude MCP elicitation drift", () => {
+  it("handles the elicitation control request and answers it with the SDK's shape", () => {
+    const adapter = readFileSync(resolve(process.cwd(), "server/claude-adapter.ts"), "utf-8");
+    const snap = readFileSync(resolve(process.cwd(), "server/protocol/claude-upstream/elicitation.d.ts.txt"), "utf-8");
+    expect(snap).toContain("subtype: 'elicitation';");
+    expect(adapter).toContain('msg.request.subtype === "elicitation"');
+    for (const field of ["mcp_server_name", "requested_schema", "property_order"]) {
+      expect(snap).toContain(`${field}?:`.replace("mcp_server_name?:", "mcp_server_name:"));
+      expect(adapter).toContain(`r.${field}`);
+    }
+    expect(adapter).toContain('case "elicitation_response":');
+    expect(adapter).toMatch(/response: \{ action: msg\.action, \.\.\.\(msg\.content \? \{ content: msg\.content \} : \{\}\) \}/);
+  });
+});
+

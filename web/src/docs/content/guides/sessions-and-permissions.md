@@ -227,6 +227,19 @@ AI validation uses a separate model to evaluate tool calls before execution. It 
 
 Click the **shield icon** in the session header to toggle AI validation on or off for that specific session, overriding the global setting.
 
+### When an MCP server asks
+
+An MCP server can ask something in the middle of a tool call (an MCP *elicitation*). Google's Workspace servers do it when an agent reads a file of an owner outside your Workspace domain: "Allow once / Always allow for this owner / Always allow this tool / Don't allow". Left unanswered, the tool call would wait forever, so Companion answers every one, for Claude Code and Codex alike.
+
+What it answers is set per MCP server, in **Domains → MCP → the server's details → When the server asks**:
+
+- **Sessions you use**: *Approve automatically* (default) consents for you, choosing an option that consents once (Google: "Allow once", which leaves Google's saved rules alone). *Ask me* shows the question in the session, with its choices; with no answer in 5 minutes it is declined and the session goes on.
+- **Unattended agent runs** (scheduled, webhook, on demand): *Accept everything* (default) or *Reject everything*. An agent run never asks.
+
+A domain's choice overrides GLOBAL's, and *As in GLOBAL* removes it, so GLOBAL holds the default for every domain. The key is the server's name, so it works for a domain's servers, GLOBAL's and the claude.ai connectors.
+
+An automatic consent only fills what the form itself makes clear: a multiple choice with a consent option (allow, approve, accept, yes…), a consent checkbox, or a field with a default. A form that needs anything else (free text, a choice without a consent option) or a page to open is declined, and the reason is written in Companion's log, like every other decision.
+
 ## Session recovery
 
 ### Automatic persistence

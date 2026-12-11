@@ -127,3 +127,17 @@ describe("Codex adapter method drift vs upstream protocol snapshot", () => {
     }
   });
 });
+
+// The adapter must handle mcpServer/elicitation/request (with "never" Codex
+// declined them itself; with the granular policy an unhandled one would end
+// in the drift default) and answer it.
+describe("Codex MCP elicitation drift", () => {
+  it("handles the elicitation request and answers it", () => {
+    const adapter = readFile("server/codex-adapter.ts");
+    expect(CODEX_SERVER_REQUESTS).toContain("mcpServer/elicitation/request");
+    expect(adapter).toContain('case "mcpServer/elicitation/request":');
+    expect(adapter).toContain('case "elicitation_response": {');
+    expect(adapter).toMatch(/this\.transport\.respond\(rpcId, \{ action: msg\.action, content:/);
+  });
+});
+

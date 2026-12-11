@@ -685,6 +685,53 @@ describe("send() — outgoing message translation", () => {
     })}\n`);
   }
 
+  // MCP elicitations (Google Drive asking to read an external owner's file):
+  // the control request reaches the bridge normalized, and its answer goes
+  // back as the SDK's control_response {action, content?} (verified live
+  // against CLI 2.1.326 with a test MCP server: accept returned the files,
+  // decline a clean refusal). Unanswered, the tool call waited forever.
+  it("elicitation → normalized request to the bridge; elicitation_response → control_response", () => {
+    adapter.handleRawMessage(`${JSON.stringify({
+      type: "control_request",
+      request_id: "el-1",
+      request: {
+        subtype: "elicitation",
+        mcp_server_name: "acme-gdrive",
+        message: "Allow?",
+        mode: "form",
+        requested_schema: { type: "object", properties: { approval_choice: { type: "string", enum: ["ALLOW_ONCE"] } }, required: ["approval_choice"] },
+        property_order: ["approval_choice"],
+        title: "Drive",
+      },
+    })}\n`);
+    expect(browserMessageCb).toHaveBeenCalledWith({
+      type: "elicitation_request",
+      request: {
+        request_id: "el-1",
+        server_name: "acme-gdrive",
+        message: "Allow?",
+        mode: "form",
+        requested_schema: { type: "object", properties: { approval_choice: { type: "string", enum: ["ALLOW_ONCE"] } }, required: ["approval_choice"] },
+        property_order: ["approval_choice"],
+        title: "Drive",
+        origin: "server",
+      },
+    });
+    expect(browserMessageCb).not.toHaveBeenCalledWith(expect.objectContaining({ type: "permission_request" }));
+
+    adapter.send({ type: "elicitation_response", request_id: "el-1", action: "accept", content: { approval_choice: "ALLOW_ONCE" } });
+    expect(getLastSent()).toEqual({ type: "control_response", response: { subtype: "success", request_id: "el-1", response: { action: "accept", content: { approval_choice: "ALLOW_ONCE" } } } });
+    adapter.send({ type: "elicitation_response", request_id: "el-2", action: "decline" });
+    expect(getLastSent()).toEqual({ type: "control_response", response: { subtype: "success", request_id: "el-2", response: { action: "decline" } } });
+  });
+
+  it("elicitation without mode → form; a url request keeps its url", () => {
+    adapter.handleRawMessage(`${JSON.stringify({ type: "control_request", request_id: "el-3", request: { subtype: "elicitation", mcp_server_name: "s", message: "m" } })}\n`);
+    expect(browserMessageCb).toHaveBeenLastCalledWith({ type: "elicitation_request", request: { request_id: "el-3", server_name: "s", message: "m", mode: "form", origin: "server" } });
+    adapter.handleRawMessage(`${JSON.stringify({ type: "control_request", request_id: "el-4", request: { subtype: "elicitation", mcp_server_name: "s", message: "Sign in", mode: "url", url: "https://example.com/x", description: "d" } })}\n`);
+    expect(browserMessageCb).toHaveBeenLastCalledWith({ type: "elicitation_request", request: { request_id: "el-4", server_name: "s", message: "Sign in", mode: "url", url: "https://example.com/x", description: "d", origin: "server" } });
+  });
+
   // Side questions ("/btw") go to the CLI's side_question control request,
   // which answers from the conversation without adding to it (probed on CLI
   // 2.1.326: {response, synthetic}). Earlier ones go along as history.

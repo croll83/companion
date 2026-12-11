@@ -650,6 +650,8 @@ export interface DomainSummary {
   description?: string;
   /** MCP servers turned on/off by the domain itself (name → on). */
   mcp: Record<string, boolean>;
+  /** What sessions answer when an MCP server asks during a tool call, by server (server/mcp-elicitation.ts). */
+  mcpElicitation?: Record<string, McpElicitationChoice>;
   chrome: boolean;
   /** Claude only, used when chrome is on: "local" (default) or a browser deviceId. */
   chromeBrowser: string;
@@ -802,6 +804,27 @@ export interface DomainPatch {
   brain?: string | null;
   /** New sessions start on this local provider; null = the Anthropic account. */
   localDefault?: { provider: string; model?: string } | null;
+  /** Per server; a null field (or server) goes back to GLOBAL's choice. */
+  mcpElicitation?: Record<string, { interactive?: "approve" | "ask" | null; agent?: "accept" | "reject" | null } | null>;
+}
+
+/** A domain's elicitation choice for one MCP server; a missing field follows GLOBAL's, then the default. */
+export interface McpElicitationChoice {
+  interactive?: "approve" | "ask";
+  agent?: "accept" | "reject";
+}
+
+/** An MCP server's question during a tool call, as the session shows it (server/mcp-elicitation.ts ElicitationRequest). */
+export interface ElicitationRequestView {
+  request_id: string;
+  server_name: string;
+  message: string;
+  mode: string;
+  url?: string;
+  requested_schema?: Record<string, unknown>;
+  property_order?: string[];
+  title?: string;
+  description?: string;
 }
 
 export interface DomainsResponse {

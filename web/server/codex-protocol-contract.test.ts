@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { CODEX_APPROVAL_POLICY } from "./codex-adapter.js";
 
 function readSnapshot(relativePath: string): string {
   return readFileSync(resolve(process.cwd(), relativePath), "utf-8");
@@ -119,3 +120,35 @@ describe("Codex protocol compatibility (offline snapshot)", () => {
     expect(responseType).toContain("success: boolean");
   });
 });
+
+// MCP elicitations: with approvalPolicy "never" Codex declined them by
+// itself; the granular policy forwards them (mcpServer/elicitation/request)
+// and Companion answers {action, content}. Checked against an excerpt of the
+// schema of codex-cli 0.177.1.
+describe("Codex MCP elicitation contract", () => {
+  const schema = JSON.parse(readFileSync(resolve(process.cwd(), "server/protocol/codex-upstream/elicitation.schema.json.txt"), "utf-8"));
+
+  it("reads the request fields the adapter uses", () => {
+    const params = schema.McpServerElicitationRequestParams;
+    expect(params.required).toEqual(expect.arrayContaining(["serverName", "threadId"]));
+    const variants = params.oneOf as { properties: Record<string, { enum?: string[] }> }[];
+    const modes = variants.flatMap((v) => v.properties.mode?.enum ?? []);
+    expect(modes).toEqual(expect.arrayContaining(["form", "url", "openai/form", "openaiForm"]));
+    const form = variants.find((v) => v.properties.mode?.enum?.includes("form"))!;
+    expect(Object.keys(form.properties)).toEqual(expect.arrayContaining(["message", "requestedSchema", "_meta"]));
+  });
+
+  it("answers {action, content} with the actions Codex accepts", () => {
+    expect(schema.McpServerElicitationAction.enum).toEqual(["accept", "decline", "cancel"]);
+    expect(schema.McpServerElicitationRequestResponse.required).toEqual(["action"]);
+    expect(Object.keys(schema.McpServerElicitationRequestResponse.properties)).toEqual(expect.arrayContaining(["action", "content"]));
+  });
+
+  it("accepts the granular approval policy Companion sends", () => {
+    const granular = (schema.AskForApproval.oneOf as { properties?: { granular?: { properties: Record<string, unknown>; required: string[] } } }[])
+      .find((v) => v.properties?.granular)!.properties!.granular!;
+    for (const key of Object.keys(CODEX_APPROVAL_POLICY.granular)) expect(granular.properties).toHaveProperty(key);
+    for (const key of granular.required) expect(CODEX_APPROVAL_POLICY.granular).toHaveProperty(key);
+  });
+});
+
