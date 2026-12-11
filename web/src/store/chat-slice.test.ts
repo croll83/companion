@@ -243,3 +243,20 @@ describe("Prompt suggestions", () => {
     expect(useStore.getState().promptSuggestions.get("s1")).toEqual(["Keep me"]);
   });
 });
+
+// Quotes picked in the chat wait per session until that session's composer
+// takes them; clearing one session leaves the others alone.
+describe("Quote drafts", () => {
+  it("queues quotes per session and clears them", () => {
+    useStore.getState().addQuote("s1", "a");
+    useStore.getState().addQuote("s1", "b");
+    useStore.getState().addQuote("s2", "c");
+    expect(useStore.getState().quoteDrafts.get("s1")).toEqual(["a", "b"]);
+    useStore.getState().clearQuotes("s1");
+    expect(useStore.getState().quoteDrafts.has("s1")).toBe(false);
+    expect(useStore.getState().quoteDrafts.get("s2")).toEqual(["c"]);
+    const before = useStore.getState().quoteDrafts;
+    useStore.getState().clearQuotes("nobody");
+    expect(useStore.getState().quoteDrafts).toBe(before);
+  });
+});

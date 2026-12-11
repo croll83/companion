@@ -1,6 +1,8 @@
 import { useState, useEffect, useMemo } from "react";
 import { PermissionBanner } from "./PermissionBanner.js";
 import { MessageBubble } from "./MessageBubble.js";
+import { QuoteSelectionButton } from "./QuoteSelectionButton.js";
+import { QuoteHighlight, DRAFT_TEXT_CLASS } from "./QuoteHighlight.js";
 import { MessageFeed } from "./MessageFeed.js";
 import {
   ToolBlock,
@@ -398,6 +400,15 @@ function PlaygroundSideQuestions() {
   }, []);
   return <SideQuestionPanel sessionId={PLAYGROUND_SQ_SESSION} open canAsk onAsk={() => {}} onClose={() => {}} />;
 }
+
+const QUOTE_DRAFT = "> The middleware checks `req.session.userId`\n\nWhere is it set?\n\n> Sessions are stored in a `MemoryStore`\n\nShould we move to Redis?";
+
+const MSG_USER_QUOTES: ChatMessage = {
+  id: "msg-quotes",
+  role: "user",
+  content: QUOTE_DRAFT,
+  timestamp: Date.now() - 40000,
+};
 
 const MSG_ASSISTANT: ChatMessage = {
   id: "msg-3",
@@ -1219,6 +1230,20 @@ export function Playground() {
             </Card>
             <Card label="Assistant message (markdown)">
               <MessageBubble message={MSG_ASSISTANT} />
+            </Card>
+            <Card label="Quotes: select text above for Quote; the draft and the sent message">
+              <QuoteSelectionButton sessionId="playground" />
+              <div className="relative rounded-lg border border-cc-border mb-3">
+                <QuoteHighlight text={QUOTE_DRAFT} />
+                <textarea
+                  readOnly
+                  aria-label="Draft with quotes (example)"
+                  value={QUOTE_DRAFT}
+                  rows={5}
+                  className={`relative block w-full ${DRAFT_TEXT_CLASS} bg-transparent resize-none outline-none text-transparent caret-cc-fg`}
+                />
+              </div>
+              <MessageBubble message={MSG_USER_QUOTES} />
             </Card>
             <Card label="Assistant message (with tool calls)">
               <MessageBubble message={MSG_ASSISTANT_TOOLS} />

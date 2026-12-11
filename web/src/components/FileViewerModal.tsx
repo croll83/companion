@@ -3,6 +3,7 @@ import { useStore } from "../store.js";
 import { MarkdownContent } from "./MessageBubble.js";
 import { api } from "../api.js";
 import { fileKind, type FileKind } from "../utils/local-file-link.js";
+import { copyImageToClipboard } from "../utils/clipboard.js";
 
 /**
  * Shows a file that lives on the machine running Companion.
@@ -20,6 +21,9 @@ export function FileViewerModal() {
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [copied, setCopied] = useState(false);
+  // Apart from `error`: a failed copy must not hide the file being shown.
+  const [copyError, setCopyError] = useState<string | null>(null);
 
   const kind: FileKind | null = path ? fileKind(path) : null;
   const name = path ? path.split("/").pop() : "";
@@ -28,7 +32,7 @@ export function FileViewerModal() {
     if (!path) return;
     let cancelled = false;
     let createdUrl: string | null = null;
-    setContent(null); setBlobUrl(null); setError(null); setLoading(true);
+    setContent(null); setBlobUrl(null); setError(null); setLoading(true); setCopied(false); setCopyError(null);
 
     (async () => {
       try {
@@ -82,6 +86,21 @@ export function FileViewerModal() {
     }
   }
 
+  // Copy what the viewer shows: the text of a text or Markdown file (its
+  // source, as a paste target expects), or the image itself.
+  const canCopy = (kind === "image" && !!blobUrl) || ((kind === "markdown" || kind === "text") && content !== null);
+  function copy() {
+    setCopyError(null);
+    const done = () => { setCopied(true); setTimeout(() => setCopied(false), 2000); };
+    if (kind === "image" && blobUrl) {
+      copyImageToClipboard(fetch(blobUrl).then((r) => r.blob())).then(done, (e: unknown) => {
+        setCopyError(e instanceof Error ? e.message : "Cannot copy the image");
+      });
+    } else if (content !== null) {
+      void navigator.clipboard.writeText(content).then(done);
+    }
+  }
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-6"
@@ -99,6 +118,14 @@ export function FileViewerModal() {
           <span className="text-[12px] font-mono-code text-cc-fg truncate" title={path}>{name}</span>
           <span className="text-[11px] text-cc-muted truncate hidden sm:inline">{path}</span>
           <div className="flex-1" />
+          {canCopy && (
+            <button
+              onClick={copy}
+              className="text-[11px] text-cc-primary hover:underline px-1.5 py-0.5 shrink-0 cursor-pointer"
+            >
+              {copied ? "Copied" : "Copy"}
+            </button>
+          )}
           <button
             onClick={download}
             className="text-[11px] text-cc-primary hover:underline px-1.5 py-0.5 shrink-0 cursor-pointer"
@@ -113,6 +140,12 @@ export function FileViewerModal() {
             ✕
           </button>
         </div>
+
+        {copyError && (
+          <div role="alert" className="px-3 py-1.5 text-[11px] text-cc-error border-b border-cc-border shrink-0">
+            {copyError}
+          </div>
+        )}
 
         <div className="overflow-auto p-3 min-h-0">
           {loading && <div className="text-[12px] text-cc-muted">Loading…</div>}

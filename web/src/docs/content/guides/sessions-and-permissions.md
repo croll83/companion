@@ -77,6 +77,12 @@ The chat view displays messages in a timeline:
 - **Tool call blocks**: Expandable blocks showing the tool name, input, and output
 - **Permission banners**: Inline approve/deny buttons for sensitive actions
 
+Copying and quoting:
+
+- **Inline code** (a path, an address, a command) copies itself when you click or tap it; it turns green for a moment. Inside a link the link opens instead. Code blocks have their own **Copy code** button.
+- **File preview**: next to **Download**, **Copy** copies the text of a text or Markdown file, or the image itself. Copying an image needs Companion opened over HTTPS (or on `localhost`); over plain HTTP the browser allows text only, and the preview says so. Long-press or right-click the image to copy it from the browser's menu instead.
+- **Quote**: select part of an answer and press **Quote**. The passage goes into the message box as a quote (`> ...`, colored) with an empty line after it for your comment. You can quote several passages in the same reply. The sent message shows them as quotes, apart from your text. Works with Claude Code and Codex.
+
 ### Task panel
 
 The right-side panel shows a structured breakdown of the agent's work. Tasks are automatically extracted from `TodoWrite`, `TaskCreate`, and `TaskUpdate` tool calls. Each task shows its status: pending, in progress, or completed.

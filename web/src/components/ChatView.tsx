@@ -11,6 +11,7 @@ import { AiValidationBadge } from "./AiValidationBadge.js";
 import { ActivityTray } from "./ActivityTray.js";
 import { HostsBridgeAlert } from "./HostsBridgeAlert.js";
 import { ClaudeCliAlert } from "./ClaudeCliAlert.js";
+import { QuoteSelectionButton } from "./QuoteSelectionButton.js";
 
 
 /** Stable empty list for the selector (a new [] each render would loop). */
@@ -134,6 +135,7 @@ export function ChatView({ sessionId }: { sessionId: string }) {
       <div className="flex-1 flex flex-col min-h-0 relative">
         <MessageFeed sessionId={sessionId} />
         <ActivityTray sessionId={sessionId} />
+        <QuoteSelectionButton sessionId={sessionId} />
       </div>
 
       {/* AI auto-resolved notification (most recent only) */}

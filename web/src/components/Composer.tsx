@@ -1,4 +1,6 @@
-import { useState, useRef, useEffect, useCallback, useMemo } from "react";
+import { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from "react";
+import { appendQuotes, isQuoteLine } from "../utils/quote.js";
+import { QuoteHighlight, DRAFT_TEXT_CLASS } from "./QuoteHighlight.js";
 import { useStore } from "../store.js";
 import { createClientMessageId, sendToSession } from "../ws.js";
 import { CLAUDE_MODES, CODEX_MODES } from "../utils/backends.js";
@@ -38,6 +40,7 @@ export function Composer({ sessionId }: { sessionId: string }) {
   const [savePromptError, setSavePromptError] = useState<string | null>(null);
   const [caretPos, setCaretPos] = useState(0);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const highlightRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const pendingSelectionRef = useRef<number | null>(null);
@@ -122,6 +125,37 @@ export function Composer({ sessionId }: { sessionId: string }) {
     textareaRef.current.setSelectionRange(next, next);
     pendingSelectionRef.current = null;
   }, [text]);
+
+  // Passages picked with "Quote" in the chat (QuoteSelectionButton): added to
+  // the draft as blockquotes, the caret after them for the comment.
+  const hasQuote = text.split("\n").some(isQuoteLine);
+  // The colored copy shows the lines the textarea shows: copy its scroll
+  // after every render, before paint. onScroll alone misses the copy
+  // appearing on an already scrolled draft (a "> " typed at the end).
+  useLayoutEffect(() => {
+    const mirror = highlightRef.current;
+    const ta = textareaRef.current;
+    if (mirror && ta && mirror.scrollTop !== ta.scrollTop) mirror.scrollTop = ta.scrollTop;
+  });
+  const queuedQuotes = useStore((s) => s.quoteDrafts.get(sessionId));
+  useEffect(() => {
+    if (!queuedQuotes?.length) return;
+    useStore.getState().clearQuotes(sessionId);
+    const next = appendQuotes(text, queuedQuotes);
+    pendingSelectionRef.current = next.length;
+    setText(next);
+    setCaretPos(next.length);
+    const ta = textareaRef.current;
+    if (ta) {
+      ta.focus();
+      requestAnimationFrame(() => {
+        ta.style.height = "auto";
+        ta.style.height = Math.min(ta.scrollHeight, 200) + "px";
+        ta.scrollTop = ta.scrollHeight;
+      });
+    }
+    // Runs when quotes arrive and reads the draft of that moment (not on every keystroke).
+  }, [queuedQuotes, sessionId]);
 
   const selectCommand = useCallback((cmd: CommandItem) => {
     setText(`/${cmd.name} `);
@@ -674,27 +708,33 @@ export function Composer({ sessionId }: { sessionId: string }) {
 
           {/* Textarea row */}
           <div className="px-3 sm:px-3 pt-1 sm:pt-2.5">
-            <textarea
-              ref={textareaRef}
-              value={text}
-              onChange={handleInput}
-              onKeyDown={handleKeyDown}
-              onClick={syncCaret}
-              onKeyUp={syncCaret}
-              onPaste={handlePaste}
-              aria-label="Message input"
-              // Stays editable while the CLI is disconnected: drafting and
-              // "Save as prompt" need only text. Sending is still blocked
-              // (canSend / handleSend check isConnected).
-              placeholder={!isConnected
-                ? "Waiting for CLI connection... (you can type, sending waits)"
-                : willSteer
-                  ? "Add to what it's doing now... (/ + @)"
-                  : "Type a message... (/ + @)"}
-              rows={1}
-              className="w-full px-1 py-1.5 text-base sm:text-sm bg-transparent resize-none outline-none text-cc-fg font-sans-ui placeholder:text-cc-muted overflow-y-auto"
-              style={{ minHeight: "36px", maxHeight: "200px" }}
-            />
+            <div className="relative">
+              {hasQuote && <QuoteHighlight ref={highlightRef} text={text} />}
+              <textarea
+                ref={textareaRef}
+                value={text}
+                onChange={handleInput}
+                onScroll={(e) => { if (highlightRef.current) highlightRef.current.scrollTop = e.currentTarget.scrollTop; }}
+                onKeyDown={handleKeyDown}
+                onClick={syncCaret}
+                onKeyUp={syncCaret}
+                onPaste={handlePaste}
+                aria-label="Message input"
+                // Stays editable while the CLI is disconnected: drafting and
+                // "Save as prompt" need only text. Sending is still blocked
+                // (canSend / handleSend check isConnected).
+                placeholder={!isConnected
+                  ? "Waiting for CLI connection... (you can type, sending waits)"
+                  : willSteer
+                    ? "Add to what it's doing now... (/ + @)"
+                    : "Type a message... (/ + @)"}
+                rows={1}
+                className={`relative block w-full ${DRAFT_TEXT_CLASS} bg-transparent resize-none outline-none placeholder:text-cc-muted overflow-y-auto ${
+                  hasQuote ? "text-transparent caret-cc-fg [scrollbar-gutter:stable]" : "text-cc-fg"
+                }`}
+                style={{ minHeight: "36px", maxHeight: "200px" }}
+              />
+            </div>
           </div>
 
           {/* Mobile action row (hidden on sm+): + to attach on the left, stop and send on the right */}
