@@ -15,6 +15,7 @@ import { cors } from "hono/cors";
 import { serveStatic } from "hono/bun";
 import { cacheControlMiddleware } from "./cache-headers.js";
 import { createRoutes } from "./routes.js";
+import { registerAndroidPush } from "./android-push.js";
 import { CliLauncher } from "./cli-launcher.js";
 import { ensureGlobalDomain } from "./domain-store.js";
 import { WsBridge } from "./ws-bridge.js";
@@ -156,7 +157,9 @@ app.get("/health", (c) => {
 });
 
 app.use("/api/*", cors());
-app.route("/api", createRoutes(orchestrator, launcher, wsBridge, terminalManager, prPoller, recorder, agentExecutor, linearAgentBridge, port, wakeupScheduler));
+const api = createRoutes(orchestrator, launcher, wsBridge, terminalManager, prPoller, recorder, agentExecutor, linearAgentBridge, port, wakeupScheduler);
+registerAndroidPush(api);
+app.route("/api", api);
 
 // Dynamic manifest — embeds auth token in start_url so PWA auto-authenticates
 // on first launch. iOS gives standalone PWAs isolated storage from Safari,

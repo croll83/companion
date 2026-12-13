@@ -19,3 +19,11 @@ web/dev-dist/
 
 # npm pack output: never commit release tarballs
 *.tgz
+
+# Local Android notification and signing material
+android-fcm.json
+android-device.json
+google-services.json
+*.jks
+*.keystore
+*.apk
