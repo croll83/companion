@@ -8,6 +8,8 @@ import org.json.JSONObject;
 public final class CompanionApp extends Application {
     @Override public void onCreate() {
         super.onCreate();
+        // Firebase components can start before credential storage is unlocked.
+        if (!getSystemService(android.os.UserManager.class).isUserUnlocked()) return;
         String config = getSharedPreferences(Client.PREFS, 0).getString("firebase", "");
         if (!config.isEmpty()) {
             try { configure(new JSONObject(config)); }
