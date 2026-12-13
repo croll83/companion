@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.17.1](https://github.com/croll83/companion/compare/the-companion-v1.17.0...the-companion-v1.17.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **composer:** model and effort menus opened invisibly on mobile ([1521e48](https://github.com/croll83/companion/commit/1521e48e3575886989a9d0a30c65eac25f24fb3e))
+* **composer:** model and effort menus opened invisibly on mobile ([370d62e](https://github.com/croll83/companion/commit/370d62e944dd165bbe34e3362b95799672c943f3))
+
 ## [1.17.0](https://github.com/croll83/companion/compare/the-companion-v1.16.0...the-companion-v1.17.0) (2026-12-11)
 
 
