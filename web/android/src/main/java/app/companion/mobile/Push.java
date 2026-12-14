@@ -67,9 +67,17 @@ public final class Push extends FirebaseMessagingService {
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent tap = PendingIntent.getActivity(this, id.hashCode(), open,
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        String title = "Companion";
+        String text = "Nuova risposta in una sessione";
+        // Firebase runs this callback on a worker. Keep the generic alert if offline.
+        try {
+            JSONObject data = new Client(this).notification(id);
+            if (!data.optString("title").isEmpty()) title = data.getString("title");
+            if (!data.optString("preview").isEmpty()) text = data.getString("preview");
+        } catch (Exception ignored) { /* Network, login or older server. */ }
         manager.notify(id, 1, new Notification.Builder(this, CHANNEL)
-                .setSmallIcon(R.drawable.notification).setContentTitle("Companion")
-                .setContentText("Nuova risposta in una sessione").setAutoCancel(true)
+                .setSmallIcon(R.drawable.notification).setContentTitle(title)
+                .setContentText(text).setAutoCancel(true)
                 .setContentIntent(tap).build());
     }
 }

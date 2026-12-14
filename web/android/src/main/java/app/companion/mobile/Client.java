@@ -47,11 +47,19 @@ final class Client {
     }
 
     String request(String path, JSONObject body) throws IOException {
+        return request(path, body, 5000, 10000);
+    }
+
+    JSONObject notification(String id) throws Exception {
+        return new JSONObject(request("sessions/" + id + "/notification", null, 1500, 1500));
+    }
+
+    private String request(String path, JSONObject body, int connectMs, int readMs) throws IOException {
         HttpURLConnection conn = (HttpURLConnection) URI.create(origin + "/api/" + path).toURL().openConnection();
         try {
             conn.setInstanceFollowRedirects(false);
-            conn.setConnectTimeout(5000);
-            conn.setReadTimeout(10000);
+            conn.setConnectTimeout(connectMs);
+            conn.setReadTimeout(readMs);
             conn.setRequestProperty("Cookie", cookie);
             conn.setUseCaches(false);
             if (body != null) {
