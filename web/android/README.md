@@ -12,7 +12,7 @@ Enter the server origin on first launch, then use the usual web login. HTTPS is 
 
 ## Optional notifications
 
-Use an Android device with Google Play services. Register `app.companion.mobile` in Firebase and enable the Cloud Messaging API. In the server's private COMPANION_HOME place the downloaded Android client configuration as `google-services.json` and the matching FCM service account key as `android-fcm.json`. Restrict both files to the service owner. The service account needs permission to send FCM messages. Do not put either export in the app or the repository.
+Use an Android device with Google Play services. Register `app.companion.mobile` in Firebase and enable the Cloud Messaging API. In the server's private COMPANION_HOME place the downloaded Android client configuration as `google-services.json` and an FCM service account key as `android-fcm.json`. Restrict both files to the service owner. The service account may belong to a different project. Grant it Firebase Cloud Messaging API Admin in the Android app project. Do not put either export in the app or the repository.
 
 Reload after signing in and allow notifications. The last registered phone receives notifications. A result that remains unread for 2.5 seconds triggers an FCM data message with the session ID only. Tapping the notification opens that session. Delivery is best effort. Reopen or reload to retry registration. When switching Firebase projects, clear app data first and remove the previous server's device registration with the server stopped. Existing servers need the new routes for notifications and chat reading.
 

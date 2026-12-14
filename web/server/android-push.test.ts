@@ -25,7 +25,7 @@ it("pairs a phone, hides server credentials and alerts only for unread turns", a
   try {
     expect((await app.request("/android/config")).status).toBe(503);
     const key = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs8", format: "pem" });
-    writeFileSync(join(home, "android-fcm.json"), JSON.stringify({ project_id: "sample", private_key: key }));
+    writeFileSync(join(home, "android-fcm.json"), JSON.stringify({ project_id: "sender", private_key: key }));
     writeFileSync(join(home, "google-services.json"), JSON.stringify({
       project_info: { project_id: "sample", project_number: "123" },
       client: [{ client_info: { android_client_info: { package_name: "app.companion.mobile" },
@@ -44,6 +44,8 @@ it("pairs a phone, hides server credentials and alerts only for unread turns", a
     result();
     await vi.advanceTimersByTimeAsync(3000);
     expect(send).toHaveBeenCalledTimes(2);
+    // The credentials may belong to another project. Always target the Android app.
+    expect(send.mock.calls[1][0]).toBe("https://fcm.googleapis.com/v1/projects/sample/messages:send");
     expect(JSON.parse(send.mock.calls[1][1].body).message).toEqual({
       token, data: { session: "example" }, android: { priority: "HIGH", ttl: "300s" },
     });

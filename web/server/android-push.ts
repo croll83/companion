@@ -22,9 +22,9 @@ export function registerAndroidPush(api: Hono, home = COMPANION_HOME) {
     const app = read("google-services.json");
     const client = app.client.find((entry: { client_info: { android_client_info: { package_name: string } } }) =>
       entry.client_info.android_client_info.package_name === "app.companion.mobile");
-    if (!client || account.project_id !== app.project_info.project_id) throw new Error("Firebase project mismatch");
+    if (!client || !app.project_info.project_id) throw new Error("Android app missing");
     return { account, config: {
-      project: account.project_id, sender: app.project_info.project_number,
+      project: app.project_info.project_id, sender: app.project_info.project_number,
       app: client.client_info.mobilesdk_app_id, key: client.api_key[0].current_key,
     } };
   }
@@ -43,7 +43,8 @@ export function registerAndroidPush(api: Hono, home = COMPANION_HOME) {
 
   async function notify(sessionId: string) {
     if (!phone || !sessionUnread.isUnread(sessionId)) return;
-    const { account } = settings();
+    // FCM permits a service account from a separate sender project.
+    const { account, config } = settings();
     const now = Math.floor(Date.now() / 1000);
     const claims = { iss: account.client_email, scope, aud: oauth, iat: now, exp: now + 3600 };
     const data = encode({ alg: "RS256", typ: "JWT" }) + "." + encode(claims);
@@ -55,7 +56,7 @@ export function registerAndroidPush(api: Hono, home = COMPANION_HOME) {
     if (!response.ok) throw new Error("OAuth failed");
     const { access_token } = await response.json() as { access_token: string };
     if (!access_token || !sessionUnread.isUnread(sessionId)) return;
-    const sent = await fetch("https://fcm.googleapis.com/v1/projects/" + encodeURIComponent(account.project_id) + "/messages:send", {
+    const sent = await fetch("https://fcm.googleapis.com/v1/projects/" + encodeURIComponent(config.project) + "/messages:send", {
       method: "POST", signal: AbortSignal.timeout(10000), redirect: "error",
       headers: { authorization: "Bearer " + access_token, "content-type": "application/json" },
       // Nothing from the conversation, including its title, goes through Google.
