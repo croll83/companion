@@ -8,10 +8,9 @@ internal data class LensCard(val title: String, val body: String, val actions: L
 
 internal class Lens(private val fit: ((String, Int, Boolean) -> Int)? = null) {
     enum class Mode { LIST, READ, DICTATE, REVIEW, MEDIA, WAIT, ERROR }
-    enum class Action { NONE, OPEN, CLOSE, LIST, SPEAK, DICTATE, REVIEW, SEND, PHOTO, LIBRARY, VIDEO, REMOVE }
+    enum class Action { NONE, OPEN, CLOSE, LIST, FAVORITE, SPEAK, DICTATE, CONTINUE, REVIEW, SEND, PHOTO, LIBRARY, VIDEO, REMOVE }
     var mode = Mode.WAIT
-    var names = listOf<String>()
-    var selected = 0
+    val menu = SessionMenu()
     var focus = 0
     var offset = 0
     var reply = ""
@@ -25,9 +24,9 @@ internal class Lens(private val fit: ((String, Int, Boolean) -> Int)? = null) {
     private val buttons get() = when (mode) {
         Mode.READ -> listOf("Rispondi", "Leggi", "Chiudi")
         Mode.DICTATE -> listOf("Fine", "Cancella", "Esci")
-        Mode.REVIEW -> listOf("Invia", "Cancella", if (media.isEmpty()) "Allega" else "Rimuovi")
+        Mode.REVIEW -> listOf("Invia", "Rifai", if (media.isEmpty()) "Allega" else "Togli", "Continua")
         Mode.MEDIA -> listOf("Foto", "Video", "Libreria", "Indietro")
-        Mode.LIST -> listOf("Apri", "Esci")
+        Mode.LIST -> menu.buttons
         Mode.WAIT -> listOf("Chiudi")
         Mode.ERROR -> listOf("Sessioni", "Esci")
     }
@@ -79,7 +78,8 @@ internal class Lens(private val fit: ((String, Int, Boolean) -> Int)? = null) {
     fun move(step: Int, horizontal: Boolean) {
         if (mode == Mode.WAIT) return
         if (mode == Mode.LIST && !horizontal) {
-            selected = (selected + step).coerceIn(0, names.lastIndex.coerceAtLeast(0))
+            menu.move(step)
+            focus = 0
         } else if (mode == Mode.READ && focus < 0 ||
             (mode == Mode.REVIEW || mode == Mode.DICTATE) && !horizontal) {
             offset = (offset + step * if (horizontal) pageSize else 2).coerceIn(0, (lines.size - pageSize).coerceAtLeast(0))
@@ -87,6 +87,7 @@ internal class Lens(private val fit: ((String, Int, Boolean) -> Int)? = null) {
     }
 
     fun back(): Action = when (mode) {
+        Mode.LIST -> if (menu.inDomain) { menu.home(); focus = 0; Action.NONE } else Action.CLOSE
         Mode.READ -> if (focus < 0) Action.LIST else { focus = -1; Action.NONE }
         Mode.MEDIA -> { show(Mode.REVIEW); Action.NONE }
         Mode.REVIEW -> Action.DICTATE
@@ -97,12 +98,18 @@ internal class Lens(private val fit: ((String, Int, Boolean) -> Int)? = null) {
     fun select(index: Int = focus): Action {
         if (mode == Mode.READ && index == -1) { focus = 0; return Action.NONE }
         return when (mode) {
-            Mode.LIST -> if (index == 0 && names.isNotEmpty()) Action.OPEN else Action.CLOSE
+            Mode.LIST -> when {
+                index == buttons.lastIndex -> back()
+                index == 1 -> { focus = 0; Action.FAVORITE }
+                menu.currentId != null -> Action.OPEN
+                else -> { menu.enterDomain(); focus = 0; Action.NONE }
+            }
             Mode.READ -> listOf(Action.DICTATE, Action.SPEAK, Action.LIST)[index]
             Mode.DICTATE -> listOf(Action.REVIEW, Action.DICTATE, Action.OPEN)[index]
             Mode.REVIEW -> when (index) {
-                0 -> if (draft.isBlank() || draft.length > 2000) Action.NONE else Action.SEND
+                0 -> if (draft.isBlank() || mediaTooLong) Action.NONE else Action.SEND
                 1 -> Action.DICTATE
+                3 -> Action.CONTINUE
                 else -> if (media.isEmpty()) { show(Mode.MEDIA); Action.NONE } else Action.REMOVE
             }
             Mode.MEDIA -> when (index) {
@@ -116,12 +123,19 @@ internal class Lens(private val fit: ((String, Int, Boolean) -> Int)? = null) {
         }
     }
 
+    private val mediaTooLong get() = media.isNotEmpty() && draft.length > 2000
+
+    fun transcribe(text: String) {
+        draft = text
+        offset = (lines.size - pageSize).coerceAtLeast(0)
+    }
+
     fun card(): LensCard {
         val title = when (mode) {
-            Mode.LIST -> "Sessioni · " + names.size
+            Mode.LIST -> return menu.card(focus)
             Mode.WAIT, Mode.ERROR -> "Companion"
             Mode.MEDIA -> "Allega"
-            else -> names.getOrNull(selected).orEmpty().take(26)
+            else -> menu.currentName.take(26)
         }
         if (mode == Mode.READ) {
             val position = "${offset + 1}/${transcript.size}"
@@ -132,18 +146,18 @@ internal class Lens(private val fit: ((String, Int, Boolean) -> Int)? = null) {
                 headings = visible.indices.filterTo(mutableSetOf()) { offset + it in headings })
         }
         val text = when (mode) {
-            Mode.LIST -> names.indices.filter { it in (selected - 1)..(selected + 2) }
-                .joinToString("\n") { (if (it == selected) "› " else "  ") + names[it].take(28) }.ifEmpty { "Nessuna sessione" }
             Mode.ERROR, Mode.WAIT -> notice
             Mode.MEDIA -> "Fotocamera degli occhiali o file dal telefono"
             else -> {
                 val rows = lines
                 val prefix = when (mode) {
                     Mode.DICTATE -> "Ascolto…"
-                    Mode.REVIEW -> if (draft.length > 2000) "Testo troppo lungo" else "Verifica " + media
+                    Mode.REVIEW -> if (mediaTooLong) "Oltre 2000, togli allegato" else "Verifica" + media
                     else -> if (focus < 0) "Lettura" else "Azioni"
                 }
-                (notice.ifEmpty { prefix }) + " · " + (offset + 1) + "/" + rows.size + "\n" +
+                val last = minOf(rows.size, offset + pageSize)
+                val range = if (rows.size > pageSize) " · righe ${offset + 1} a $last di ${rows.size}" else ""
+                (notice.ifEmpty { prefix }) + range + "\n" +
                     rows.drop(offset).take(pageSize).joinToString("\n")
             }
         }

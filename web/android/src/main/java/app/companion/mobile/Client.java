@@ -88,6 +88,11 @@ final class Client {
     }
 
     static JSONArray sessions(JSONArray all) throws Exception {
+        return sessions(all, false);
+    }
+
+    // The local glasses menu needs every domain. Keep the Binder projection bounded.
+    static JSONArray sessions(JSONArray all, boolean display) throws Exception {
         var entries = new ArrayList<JSONObject>();
         for (int i = 0; i < all.length(); i++) {
             JSONObject s = all.getJSONObject(i);
@@ -95,13 +100,15 @@ final class Client {
             if (s.optBoolean("archived") || !validId(id)) continue;
             String name = s.optString("name", "").trim();
             if (name.isEmpty()) name = id;
-            entries.add(new JSONObject().put("id", id).put("name", name.substring(0, Math.min(120, name.length())))
+            JSONObject entry = new JSONObject().put("id", id).put("name", name.substring(0, Math.min(120, name.length())))
                     .put("backend", s.optString("backendType", "claude"))
                     .put("busy", s.optBoolean("busy")).put("unread", s.optBoolean("unread"))
-                    .put("createdAt", s.optLong("createdAt")));
+                    .put("createdAt", s.optLong("createdAt"));
+            if (display && !s.isNull("domain")) entry.put("domain", s.optString("domain"));
+            entries.add(entry);
         }
         entries.sort(Comparator.comparing((JSONObject s) -> s.optBoolean("unread"))
                 .thenComparingLong(s -> s.optLong("createdAt")).reversed());
-        return new JSONArray(entries.subList(0, Math.min(100, entries.size())));
+        return display ? new JSONArray(entries) : new JSONArray(entries.subList(0, Math.min(100, entries.size())));
     }
 }

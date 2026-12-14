@@ -18,6 +18,7 @@ import com.meta.wearable.dat.inputs.addInputs
 import com.meta.wearable.dat.inputs.types.*
 import com.meta.wearable.dat.speech.addSpeech
 import com.meta.wearable.dat.speech.removeSpeech
+import com.meta.wearable.dat.speech.types.SpeechState
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import org.json.JSONArray
@@ -45,7 +46,7 @@ class DisplayService : Service() {
         val em = if (heading) 13.5f else 19.5f
         paint.breakText(line, start, minOf(line.length, start + 128), true, em * paint.textSize, null)
     }
-    private var ids = emptyList<String>()
+    private val favorites by lazy { getSharedPreferences("display-favorites", MODE_PRIVATE) }
     private var media: Media? = null
     private var lastSelect = 0L
     private var displayed: LensCard? = null
@@ -191,7 +192,7 @@ class DisplayService : Service() {
         if (now - lastSelect < 450) return
         lastSelect = now
         // An input arriving while the confirmation card is still in transit cannot send.
-        if (lens.mode == Mode.REVIEW && index == 0 && displayed !== cards.value) return
+        if (displayed !== cards.value && (lens.mode == Mode.LIST || lens.mode == Mode.REVIEW)) return
         perform(lens.select(index))
     }
 
@@ -201,6 +202,11 @@ class DisplayService : Service() {
             Action.OPEN -> open()
             Action.CLOSE -> finish("Display chiuso")
             Action.LIST -> list(null)
+            Action.FAVORITE -> {
+                lens.menu.toggleFavorite()
+                favorites.edit().putStringSet(client.origin, lens.menu.favorites).apply()
+                render()
+            }
             Action.SPEAK -> {
                 if (!ready || lens.reply.isBlank()) {
                     lens.notice = if (!ready) "Voce Android non disponibile" else "Nessuna risposta"
@@ -209,6 +215,7 @@ class DisplayService : Service() {
                 else readAloud(lens.reply)
             }
             Action.DICTATE -> dictate()
+            Action.CONTINUE -> dictate(append = true)
             Action.REVIEW -> review()
             Action.SEND -> send()
             Action.REMOVE -> { media = null; lens.media = ""; lens.show(Mode.REVIEW); render() }
@@ -260,29 +267,31 @@ class DisplayService : Service() {
         withContext(Dispatchers.IO) { client.request(path, body) }
 
     private fun list(target: String?) = work("Caricamento sessioni…") {
-        val entries = Client.sessions(JSONArray(request("sessions")))
-        val items = List(entries.length()) { entries.getJSONObject(it) }
-        ids = items.map { it.getString("id") }
-        lens.names = items.map { (if (it.optBoolean("unread")) "● " else "") + it.getString("name") }
-        lens.selected = ids.indexOf(target).coerceAtLeast(0)
-        if (target != null && target in ids) open()
+        val entries = withContext(Dispatchers.IO) {
+            Client.sessions(JSONArray(client.request("sessions", null)), true)
+        }
+        val domains = try {
+            JSONObject(request("domains")).optJSONArray("domains") ?: JSONArray()
+        } catch (_: java.io.IOException) { JSONArray() }
+        val saved = favorites.getStringSet(client.origin, emptySet()).orEmpty()
+        if (lens.menu.load(entries, domains, saved, target)) open()
         else { lens.show(Mode.LIST); render() }
     }
 
     private fun open() = work("Apertura chat…") {
         media = null
-        val id = ids[lens.selected]
+        val id = checkNotNull(lens.menu.currentId)
         lens.read(JSONArray(request("sessions/$id/chat?turns=2")))
         render()
         runCatching { request("sessions/$id/read", JSONObject()) }
     }
 
-    private fun dictate() {
+    private fun dictate(append: Boolean = false) {
         stopReading()
         val previous = speech
         previous?.cancel()
-        lens.draft = ""
         lens.show(Mode.DICTATE)
+        lens.transcribe(if (append) lens.draft else "")
         render()
         speech = scope.launch {
             previous?.join()
@@ -290,25 +299,36 @@ class DisplayService : Service() {
             try {
                 val mic = s.addSpeech().fold({ it }, { _, _ -> error("microphone") })
                 try {
-                    var committed = ""
+                    var committed = lens.draft
                     coroutineScope {
                         launch { mic.errors.filterNotNull().first(); error("speech") }
                         launch {
+                            mic.state.dropWhile { it != SpeechState.STARTED }.first { it == SpeechState.STOPPED }
+                            error("stopped")
+                        }
+                        // Let a continuous dictation outlive a minute. Only silence ends it.
+                        var idle: Job? = null
+                        fun listenForSilence() {
+                            idle?.cancel()
+                            idle = launch { delay(60000); review() }
+                        }
+                        launch {
                             mic.transcriptions.filterNotNull().collect {
-                                lens.draft = (committed + " " + it.text).trim()
+                                if (it.text.isBlank()) return@collect
+                                lens.transcribe((committed + " " + it.text).trim())
                                 if (it.isFinal) committed = lens.draft
-                                lens.offset = (Lens.wrap(lens.draft).size - 6).coerceAtLeast(0)
+                                listenForSilence()
                                 render()
                             }
                         }
                         mic.start().onFailure { _, _ -> error("start") }
-                        delay(60000)
-                        review()
+                        listenForSilence()
                     }
                 } finally { s.removeSpeech() }
             } catch (e: Exception) {
                 if (isActive) {
-                    lens.show(Mode.DICTATE, "Verifica il microfono in Meta AI")
+                    if (lens.draft.isNotBlank()) lens.show(Mode.REVIEW, "Pausa · Continua per dettare")
+                    else lens.show(Mode.DICTATE, "Verifica il microfono in Meta AI")
                     render()
                 }
             }
@@ -341,7 +361,7 @@ class DisplayService : Service() {
         if (file != null) withContext(Dispatchers.Default) {
             body.put("mime", file.mime).put("data", Base64.getEncoder().encodeToString(file.bytes))
         }
-        val response = JSONObject(request("sessions/" + ids[lens.selected] + "/message" +
+        val response = JSONObject(request("sessions/" + checkNotNull(lens.menu.currentId) + "/message" +
             (if (file == null) "" else "/media"), body))
         check(response.getBoolean("ok"))
         media = null
