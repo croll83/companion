@@ -25,7 +25,11 @@ internal object Glasses {
     private var initialized = false
     val status = MutableStateFlow("Pronto")
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    fun hasBluetooth(context: Context) = Build.VERSION.SDK_INT < 31 ||
+        context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+
     fun init(context: Context): Boolean {
+        if (!hasBluetooth(context)) return false
         if (initialized) return true
         if (!Wearables.initialize(context.applicationContext).isSuccess) return false
         initialized = true
@@ -90,7 +94,8 @@ class DisplayActivity : ComponentActivity() {
         }
     }
     private val bluetooth = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) connect() else Glasses.status.value = "Autorizza i dispositivi nelle vicinanze"
+        if (granted) recreate()
+        else Toast.makeText(this, "Autorizza i dispositivi nelle vicinanze", Toast.LENGTH_LONG).show()
     }
     private fun launcher(enable: Boolean) {
         prefs.edit().putBoolean("allowLauncher", false).apply()
@@ -117,8 +122,7 @@ class DisplayActivity : ComponentActivity() {
     }
 
     private fun connect() {
-        if (Build.VERSION.SDK_INT >= 31 &&
-            checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+        if (!Glasses.hasBluetooth(this)) {
             bluetooth.launch(Manifest.permission.BLUETOOTH_CONNECT)
             return
         }
@@ -154,6 +158,13 @@ class DisplayActivity : ComponentActivity() {
             box.addView(this)
         }
         label("Companion · Meta Display", 24f)
+        // Initialize DAT only after Nearby Devices access has been granted.
+        if (!Glasses.hasBluetooth(this)) {
+            label("Per collegare gli occhiali autorizza i dispositivi nelle vicinanze.", 17f)
+            button("Autorizza Bluetooth") { bluetooth.launch(Manifest.permission.BLUETOOTH_CONNECT) }
+            button("Torna a Companion") { finish() }
+            return
+        }
         if (!Glasses.init(this)) {
             label("Meta AI non disponibile. Verifica l’app e la connessione.", 17f)
             return
@@ -185,9 +196,14 @@ class DisplayActivity : ComponentActivity() {
             }
         }
         lifecycleScope.launch { Glasses.status.collect { status.text = it } }
-        lifecycleScope.launch { Wearables.registrationErrorStream.collect { Glasses.status.value = it.description } }
+        lifecycleScope.launch {
+            Wearables.registrationErrorStream.collect {
+                Glasses.status.value = "Meta AI · " + it.name + "\n" + it.description
+            }
+        }
         lifecycleScope.launch {
             Wearables.registrationState.collect { reg ->
+                open.isEnabled = reg != RegistrationState.REGISTERING && reg != RegistrationState.UNREGISTERING
                 registered = reg == RegistrationState.REGISTERED
                 if (registered || reg == RegistrationState.AVAILABLE)
                     prefs.edit().putBoolean("glasses", registered).apply()
