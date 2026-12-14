@@ -1,3 +1,5 @@
+import { getName } from "../session-names.js";
+import type { BrowserIncomingMessage } from "../session-types.js";
 import type { Hono } from "hono";
 import {
   mkdtempSync,
@@ -361,6 +363,30 @@ export function registerSystemRoutes(
     }
   });
 
+  // The phone fetches this directly. Push providers only receive a session ID.
+  api.get("/sessions/:id/notification", (c) => {
+    c.header("Cache-Control", "no-store");
+    const id = c.req.param("id");
+    const info = deps.launcher.getSession(id);
+    if (!info || info.archived) return c.json({ error: "Session unavailable" }, 404);
+    const title = getName(id)?.trim() || info.name?.trim() || "Companion";
+    const history = deps.wsBridge.getSession(id)?.messageHistory ?? [];
+    let preview = "";
+    for (let i = history.length - 1; i >= 0; i--) {
+      const entry = history[i];
+      if (entry.type === "user_message") break;
+      const text = chatText(entry).replace(/^(?:#{1,6}\s+|\*\*|__|>\s+|[-*]\s+)+/, "").replace(/\s+/g, " ");
+      if (!text) continue;
+      let count = 0;
+      for (const { segment } of new Intl.Segmenter().segment(text)) {
+        preview += segment;
+        if (++count === 5) break;
+      }
+      break;
+    }
+    return c.json({ title, preview });
+  });
+
   // Short, chronological, speech-friendly view shared by both adapters.
   // Never send tool arguments, reasoning, attachments or subagent messages.
   api.get("/sessions/:id/chat", (c) => {
@@ -371,12 +397,7 @@ export function registerSystemRoutes(
     const messages = [];
     for (let i = history.length - 1; i >= 0 && messages.length < 12; i--) {
       const entry = history[i];
-      let text = "";
-      if (entry.type === "user_message") text = entry.content;
-      if (entry.type === "assistant" && !entry.parent_tool_use_id) {
-        text = entry.message.content.filter((b) => b.type === "text").map((b) => b.text).join("\n");
-      }
-      text = text.trim();
+      const text = chatText(entry);
       if (text) messages.push({
         role: entry.type === "user_message" ? "user" : "assistant",
         text: text.length > 2000 ? text.slice(0, 1999) + "…" : text,
@@ -399,4 +420,10 @@ export function registerSystemRoutes(
     if (!result.ok) return c.json({ error: result.error }, result.status);
     return c.json({ ok: true, sessionId: id, delivery: result.delivery });
   });
+}
+
+function chatText(entry: BrowserIncomingMessage): string {
+  if (entry.type === "user_message") return entry.content.trim();
+  if (entry.type !== "assistant" || entry.parent_tool_use_id) return "";
+  return entry.message.content.filter((b) => b.type === "text").map((b) => b.text).join("\n").trim();
 }

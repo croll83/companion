@@ -1,5 +1,7 @@
 import { vi, describe, it, expect, beforeEach } from "vitest";
 
+vi.mock("../session-names.js", () => ({ getName: (id: string) => id === "named" ? "My title" : undefined }));
+
 // ─── Mock usage-limits ─────────────────────────────────────────────────────
 vi.mock("../usage-limits.js", () => ({
   getUsageLimits: vi.fn(async () => ({
@@ -1001,5 +1003,39 @@ describe("GET /api/sessions/:id/chat", () => {
     }
     launcher.getSession.mockReturnValue({});
     expect(await (await app.request("/api/sessions/example/chat")).json()).toEqual([]);
+  });
+});
+
+describe("GET /api/sessions/:id/notification", () => {
+  // Count visible characters, keeping emoji and accents intact on small displays.
+  it.each(["claude", "codex"])("limits %s previews to five graphemes and honors renames", async (backend) => {
+    launcher.getSession.mockReturnValue({ backend, name: "Old" } as any);
+    wsBridge.getSession.mockReturnValue({ messageHistory: [
+      { type: "assistant", message: { content: [{ type: "thinking", thinking: "hidden" },
+        { type: "text", text: " ## **👍🏽éllo world" }] } },
+      { type: "assistant", parent_tool_use_id: "tool", message: { content: [{ type: "text", text: "hidden" }] } },
+    ] } as any);
+    const res = await app.request("/api/sessions/named/notification");
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(await res.json()).toEqual({ title: "My title", preview: "👍🏽éllo" });
+  });
+
+  // Delayed pushes must never expose the user's prompt or an earlier turn.
+  it("falls back safely without a current reply", async () => {
+    const read = () => app.request("/api/sessions/example/notification");
+    for (const info of [undefined, { archived: true }]) {
+      launcher.getSession.mockReturnValue(info);
+      expect((await read()).status).toBe(404);
+    }
+    launcher.getSession.mockReturnValue({});
+    wsBridge.getSession.mockReturnValue(undefined);
+    expect(await (await read()).json()).toEqual({ title: "Companion", preview: "" });
+    launcher.getSession.mockReturnValue({ name: "Demo" });
+    wsBridge.getSession.mockReturnValue({ messageHistory: [
+      { type: "assistant", message: { content: [{ type: "text", text: "old" }] } },
+      { type: "user_message", content: "private" },
+      { type: "assistant", message: { content: [{ type: "tool_use", input: {} }] } },
+    ] } as any);
+    expect(await (await read()).json()).toEqual({ title: "Demo", preview: "" });
   });
 });
