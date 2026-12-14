@@ -8,15 +8,22 @@ import app.companion.mobile.Lens.Mode
 import app.companion.mobile.Lens.Action
 
 class LensTest {
-    private val lens = Lens().apply { names = listOf("Uno", "Due", "Tre") }
+    private val lens = Lens()
 
     // Navigation changes the selected session without sending or closing the underlying CLI.
     @Test fun listAndClose() {
+        val sessions = JSONArray()
+        for (name in listOf("Uno", "Due", "Tre")) {
+            sessions.put(JSONObject().put("id", name).put("name", name).put("domain", "work"))
+        }
+        lens.menu.load(sessions, JSONArray(), emptySet(), null)
         lens.show(Mode.LIST)
+        assertEquals(Action.NONE, lens.select())
         lens.move(1, false)
         assertTrue(lens.card().body.contains("› Due"))
         assertEquals(Action.OPEN, lens.select())
-        assertEquals(Action.CLOSE, lens.back())
+        assertEquals(Action.NONE, lens.back())
+        assertFalse(lens.menu.inDomain)
         lens.move(1, true)
         assertEquals(Action.CLOSE, lens.select())
     }
@@ -53,6 +60,8 @@ class LensTest {
         lens.draft = " "
         assertEquals(Action.NONE, lens.select())
         lens.draft = "a".repeat(2001)
+        assertEquals(Action.SEND, lens.select())
+        lens.media = "Foto"
         assertEquals(Action.NONE, lens.select())
         lens.show(Mode.WAIT)
         assertEquals(Action.CLOSE, lens.select())
