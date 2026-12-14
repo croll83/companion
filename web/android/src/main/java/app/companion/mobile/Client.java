@@ -51,7 +51,17 @@ final class Client {
     }
 
     JSONObject notification(String id) throws Exception {
-        return new JSONObject(request("sessions/" + id + "/notification", null, 1500, 1500));
+        String path = "sessions/" + id;
+        JSONObject data = new JSONObject(request(path + "/notification?format=paragraph", null, 1500, 1500));
+        String preview = data.optString("preview");
+        // Older servers only expose a short prefix. Never substitute another turn or a user prompt.
+        if (!data.has("format") && !preview.trim().isEmpty()) {
+            try {
+                JSONArray recent = new JSONArray(request(path + "/chat", null, 1500, 1500));
+                data.put("preview", ReplyPreview.fromLegacy(preview, recent));
+            } catch (Exception ignored) { /* Keep the original notification when offline. */ }
+        }
+        return data;
     }
 
     private String request(String path, JSONObject body, int connectMs, int readMs) throws IOException {

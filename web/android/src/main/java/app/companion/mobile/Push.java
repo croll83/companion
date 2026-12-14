@@ -85,10 +85,6 @@ public final class Push extends FirebaseMessagingService {
                 != PackageManager.PERMISSION_GRANTED) return;
         NotificationManager manager = getSystemService(NotificationManager.class);
         manager.createNotificationChannel(new NotificationChannel(CHANNEL, "Risposte", NotificationManager.IMPORTANCE_HIGH));
-        Intent open = new Intent(this, MainActivity.class).putExtra("session", id)
-                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        PendingIntent tap = PendingIntent.getActivity(this, id.hashCode(), open,
-                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         String title = "Companion";
         String text = "Nuova risposta in una sessione";
         // Firebase runs this callback on a worker. Keep the generic alert if offline.
@@ -97,18 +93,29 @@ public final class Push extends FirebaseMessagingService {
             if (!data.optString("title").isEmpty()) title = data.getString("title");
             if (!data.optString("preview").isEmpty()) text = data.getString("preview");
         } catch (Exception ignored) { /* Network, login or older server. */ }
-        Notification.Builder builder = new Notification.Builder(this, CHANNEL)
+        manager.notify(id, 1, replyNotification(this, id, title, text));
+    }
+
+    static Notification replyNotification(android.content.Context context, String id, String title, String text) {
+        Intent open = new Intent(context, MainActivity.class).setAction("session." + id)
+                .putExtra("session", id).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent tap = PendingIntent.getActivity(context, 0, open, PendingIntent.FLAG_IMMUTABLE);
+        Notification.Builder builder = new Notification.Builder(context, CHANNEL)
                 .setSmallIcon(R.drawable.notification).setContentTitle(title)
-                .setContentText(text).setAutoCancel(true)
-                .setContentIntent(tap);
-        if (getSharedPreferences(Client.PREFS, 0).getBoolean("glasses", false)) {
-            Intent show = new Intent(this, DisplayActivity.class).setAction("display." + id)
-                    .putExtra("show", id).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP);
-            PendingIntent glasses = PendingIntent.getActivity(this, 0, show, PendingIntent.FLAG_IMMUTABLE);
+                .setCategory(Notification.CATEGORY_MESSAGE)
+                .setContentText(ReplyPreview.compact(text))
+                .setStyle(new Notification.BigTextStyle().bigText(text))
+                .setAutoCancel(true).setContentIntent(tap);
+        var prefs = context.getSharedPreferences(Client.PREFS, 0);
+        if (prefs.getBoolean("glasses", false) && Glasses.INSTANCE.hasBluetooth(context)) {
+            // A companion device can invoke the action without opening an activity on the phone.
+            Intent show = new Intent(context, DisplayService.class)
+                    .setAction("display." + id).putExtra("show", id);
+            PendingIntent glasses = PendingIntent.getForegroundService(context, 0, show, PendingIntent.FLAG_IMMUTABLE);
             builder.addAction(new Notification.Action.Builder(null, "Occhiali", glasses).build());
-            if (getSharedPreferences(Client.PREFS, 0).getBoolean("tapGlasses", false))
-                builder.setContentIntent(glasses);
+            builder.extend(new Notification.WearableExtender().setContentAction(0));
+            if (prefs.getBoolean("tapGlasses", false)) builder.setContentIntent(glasses);
         }
-        manager.notify(id, 1, builder.build());
+        return builder.build();
     }
 }
