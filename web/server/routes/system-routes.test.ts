@@ -1039,3 +1039,36 @@ describe("GET /api/sessions/:id/notification", () => {
     expect(await (await read()).json()).toEqual({ title: "Demo", preview: "" });
   });
 });
+
+describe("Wearable conversations", () => {
+  // A single turn may span many assistant events and exceed the compact chat limits.
+  it("keeps the two most recent turns without clipping long answers", async () => {
+    launcher.getSession.mockReturnValue({});
+    const answer = { type: "assistant", message: { content: [{ type: "text", text: "a".repeat(2200) }] } };
+    wsBridge.getSession.mockReturnValue({ messageHistory: [
+      { type: "user_message", content: "old" }, answer, { type: "user_message", content: "first" },
+      ...Array(14).fill(answer), { type: "user_message", content: "last" }, answer,
+    ] } as any);
+    const chat = await (await app.request("/api/sessions/example/chat?turns=2")).json();
+    expect(chat).toHaveLength(17);
+    expect(chat[0].text).toBe("first");
+    expect(chat.at(-1).text).toHaveLength(2200);
+  });
+
+  // Use the normal bridge for both backends. Client-supplied paths must never reach the agent.
+  it.each(["claude", "codex"])("sends a bounded attachment to %s only after validation", async (backend) => {
+    launcher.getSession.mockReturnValue({ backendType: backend });
+    launcher.isAlive.mockReturnValue(true);
+    const post = (mime: string, data = "AQID") => app.request("/api/sessions/example/message/media", {
+      method: "POST", body: JSON.stringify({ content: "inspect", mime, data, path: "untrusted" }),
+    });
+    expect((await post("text/html")).status).toBe(400);
+    expect((await post("image/png", "!!!!")).status).toBe(400);
+    expect(wsBridge.injectUserMessage).not.toHaveBeenCalled();
+    expect((await post("image/jpeg")).status).toBe(200);
+    expect(wsBridge.injectUserMessage).toHaveBeenCalledWith("example", "inspect",
+      { name: "capture.jpg", media_type: "image/jpeg", data: "AQID" });
+    launcher.getSession.mockReturnValue({ archived: true });
+    expect((await post("video/mp4")).status).toBe(409);
+  });
+});

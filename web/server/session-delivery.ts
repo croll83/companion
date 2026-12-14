@@ -3,6 +3,12 @@ import type { WsBridge } from "./ws-bridge.js";
 import { companionBus } from "./event-bus.js";
 import { isTurnInFlight } from "./session-work.js";
 
+export interface MessageMedia {
+  name: string;
+  media_type: string;
+  data: string;
+}
+
 export interface DeliveryDeps {
   launcher: Pick<CliLauncher, "getSession" | "isAlive">;
   wsBridge: Pick<WsBridge, "getSession" | "getOrCreateSession" | "injectUserMessage">;
@@ -29,7 +35,7 @@ export type DeliveryResult =
  * back, so the full context is kept. Archived sessions are refused, like
  * the orchestrator refuses to relaunch them.
  */
-export function deliverUserMessage(deps: DeliveryDeps, sessionId: string, content: string): DeliveryResult {
+export function deliverUserMessage(deps: DeliveryDeps, sessionId: string, content: string, media?: MessageMedia): DeliveryResult {
   const info = deps.launcher.getSession(sessionId);
   if (!info) return { ok: false, status: 404, error: "Session not found" };
   if (info.archived) return { ok: false, status: 409, error: "Session is archived" };
@@ -41,7 +47,8 @@ export function deliverUserMessage(deps: DeliveryDeps, sessionId: string, conten
   }
   const alive = deps.launcher.isAlive(sessionId);
   if (!alive) deps.resetRelaunchBudget?.(sessionId);
-  deps.wsBridge.injectUserMessage(sessionId, content);
+  if (media) deps.wsBridge.injectUserMessage(sessionId, content, media);
+  else deps.wsBridge.injectUserMessage(sessionId, content);
   if (alive) return { ok: true, delivery: "sent" };
 
   // The bridge already asks for a relaunch when it sees a dead CLI, except

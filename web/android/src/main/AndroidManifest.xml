@@ -1,10 +1,26 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE"/>
+    <queries><intent><action android:name="android.intent.action.TTS_SERVICE"/></intent></queries>
     <permission android:name="app.companion.mobile.CHAT" android:protectionLevel="signature"/>
     <application android:name=".CompanionApp" android:enableOnBackInvokedCallback="false" android:allowBackup="false" android:usesCleartextTraffic="true"
         android:icon="@mipmap/ic_launcher" android:label="Companion"
         android:theme="@android:style/Theme.Material.NoActionBar">
+        <meta-data android:name="com.meta.wearable.mwdat.APPLICATION_ID" android:value="${datId}"/>
+        <meta-data android:name="com.meta.wearable.mwdat.CLIENT_TOKEN" android:value="${datClient}"/>
+        <meta-data android:name="com.meta.wearable.mwdat.ANALYTICS_OPT_OUT" android:value="true"/>
+        <service android:name=".DisplayService" android:foregroundServiceType="connectedDevice" android:exported="false"/>
+        <activity android:name=".DisplayActivity" android:launchMode="singleTop" android:exported="false"/>
+        <activity android:name=".RegistrationActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="companionglasses"/>
+            </intent-filter>
+        </activity>
         <activity android:name=".MainActivity" android:exported="true"
             android:windowSoftInputMode="adjustResize" android:launchMode="singleTop"
             android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden">

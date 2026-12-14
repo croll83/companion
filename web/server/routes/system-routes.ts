@@ -394,17 +394,36 @@ export function registerSystemRoutes(
     const info = deps.launcher.getSession(id);
     if (!info || info.archived) return c.json({ error: "Session unavailable" }, 404);
     const history = deps.wsBridge.getSession(id)?.messageHistory ?? [];
+    const twoTurns = c.req.query("turns") === "2";
     const messages = [];
-    for (let i = history.length - 1; i >= 0 && messages.length < 12; i--) {
+    let prompts = 0;
+    for (let i = history.length - 1; i >= 0 && (twoTurns ? prompts < 2 : messages.length < 12); i--) {
       const entry = history[i];
+      if (entry.type === "user_message") prompts++;
       const text = chatText(entry);
       if (text) messages.push({
         role: entry.type === "user_message" ? "user" : "assistant",
-        text: text.length > 2000 ? text.slice(0, 1999) + "…" : text,
+        text: !twoTurns && text.length > 2000 ? text.slice(0, 1999) + "…" : text,
       });
     }
     c.header("Cache-Control", "no-store");
     return c.json(messages.reverse());
+  });
+
+  // Separate path so an older server cannot silently send the text without the attachment.
+  api.post("/sessions/:id/message/media", async (c) => {
+    const id = c.req.param("id");
+    const body = await c.req.json().catch(() => null);
+    const { content, data, mime } = body ?? {};
+    const ext = mime === "image/jpeg" ? "jpg" : mime === "image/png" ? "png" : mime === "video/mp4" ? "mp4" : null;
+    if (!ext || typeof content !== "string" || !content.trim() || content.length > 2000 ||
+        typeof data !== "string" || !data.length || data.length > 13981016 ||
+        data.length % 4 || !/^[a-zA-Z0-9+/]+={0,2}$/.test(data) || Buffer.byteLength(data, "base64") > 10 * 1024 * 1024) {
+      return c.json({ error: "Invalid attachment or message" }, 400);
+    }
+    const result = deliverUserMessage(deps, id, content, { name: "capture." + ext, media_type: mime, data });
+    if (!result.ok) return c.json({ error: result.error }, result.status);
+    return c.json({ ok: true, sessionId: id, delivery: result.delivery });
   });
 
   // Works for dead sessions too: the message is queued and the CLI relaunched
