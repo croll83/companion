@@ -12,6 +12,7 @@ import android.widget.EditText;
 
 public final class MainActivity extends Activity {
     private WebView web;
+    private final BlobDownload downloads = new BlobDownload(this);
     private volatile String origin;
     private ValueCallback<Uri[]> picker;
     private boolean error;
@@ -64,6 +65,7 @@ public final class MainActivity extends Activity {
 
             @Override public void onPageFinished(WebView view, String url) {
                 if (!trusted(url) || error) return;
+                downloads.attach(view, origin);
                 // The normal web viewport currently caps the scale at one.
                 view.evaluateJavascript("(()=>{const m=document.querySelector('meta[name=viewport]');"
                         + "if(m)m.content=m.content.replace(/maximum-scale=[0-9.]+/,'maximum-scale=5')})()", null);
@@ -136,6 +138,10 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int code, Intent data) {
         super.onActivityResult(request, code, data);
+        if (request == BlobDownload.SAVE) {
+            downloads.save(code == RESULT_OK && data != null ? data.getData() : null);
+            return;
+        }
         if (picker == null) return;
         var files = new java.util.ArrayList<Uri>();
         if (code == RESULT_OK && data != null && trusted(web.getUrl())) {
@@ -174,6 +180,7 @@ public final class MainActivity extends Activity {
     @Override protected void onDestroy() {
         web.removeCallbacks(registerPush);
         if (picker != null) picker.onReceiveValue(null);
+        downloads.close();
         web.destroy();
         super.onDestroy();
     }
