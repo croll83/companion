@@ -1020,6 +1020,35 @@ describe("GET /api/sessions/:id/notification", () => {
     expect(await res.json()).toEqual({ title: "My title", preview: "👍🏽éllo" });
   });
 
+  // Expanded alerts use only the last assistant paragraph, never an older event or tool.
+  it.each(["claude", "codex"])("returns a clean first paragraph for %s on request", async (backend) => {
+    launcher.getSession.mockReturnValue({ backend, name: "Old" } as any);
+    wsBridge.getSession.mockReturnValue({ messageHistory: [
+      { type: "user_message", content: "private" },
+      { type: "assistant", message: { content: [{ type: "thinking", thinking: "hidden" },
+        { type: "text", text: "## **Done** 👍🏽\r\nSee [details](https://example.org).\r\n\r\nPrivate second paragraph." }] } },
+      { type: "assistant", parent_tool_use_id: "tool", message: { content: [{ type: "text", text: "hidden" }] } },
+    ] } as any);
+    const res = await app.request("/api/sessions/named/notification?format=paragraph");
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(await res.json()).toEqual({ title: "My title", preview: "Done 👍🏽 See details.", format: "paragraph" });
+  });
+
+  // Long strings and code should not fill the notification with raw data.
+  it.each([
+    ["👍🏽".repeat(501), "👍🏽".repeat(500) + "…"],
+    ["word ".repeat(110), "word ".repeat(100).trimEnd() + "…"],
+    ["Summary\n```js\nexample\n```", "Summary"],
+    ["~~~\nexample\n~~~", ""],
+  ])("bounds an expanded preview %#", async (text, preview) => {
+    launcher.getSession.mockReturnValue({});
+    wsBridge.getSession.mockReturnValue({ messageHistory: [
+      { type: "assistant", message: { content: [{ type: "text", text }] } },
+    ] } as any);
+    const response = await app.request("/api/sessions/example/notification?format=paragraph");
+    expect((await response.json()).preview).toBe(preview);
+  });
+
   // Delayed pushes must never expose the user's prompt or an earlier turn.
   it("falls back safely without a current reply", async () => {
     const read = () => app.request("/api/sessions/example/notification");

@@ -283,6 +283,7 @@ class DisplayService : Service() {
         val id = checkNotNull(lens.menu.currentId)
         lens.read(JSONArray(request("sessions/$id/chat?turns=2")))
         render()
+        getSystemService(NotificationManager::class.java).cancel(id, 1)
         runCatching { request("sessions/$id/read", JSONObject()) }
     }
 
