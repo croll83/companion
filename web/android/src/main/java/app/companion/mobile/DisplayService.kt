@@ -53,6 +53,7 @@ class DisplayService : Service() {
     private var ready = false
     private var task: Job? = null
     private var speech: Job? = null
+    private var reading: Job? = null
     private var timeout: Job? = null
     private var finished = false
     private val cards = MutableStateFlow<LensCard?>(null)
@@ -204,10 +205,8 @@ class DisplayService : Service() {
                 if (!ready || lens.reply.isBlank()) {
                     lens.notice = if (!ready) "Voce Android non disponibile" else "Nessuna risposta"
                     render()
-                } else if (tts?.isSpeaking == true) tts?.stop()
-                else if (ready) lens.reply.chunked(3000).forEachIndexed { i, chunk ->
-                    tts?.speak(chunk, TextToSpeech.QUEUE_ADD, null, "reply$i")
-                }
+                } else if (reading?.isActive == true || tts?.isSpeaking == true) stopReading()
+                else readAloud(lens.reply)
             }
             Action.DICTATE -> dictate()
             Action.REVIEW -> review()
@@ -223,8 +222,28 @@ class DisplayService : Service() {
         }
     }
 
-    private fun work(message: String, failure: String = "Operazione non riuscita", block: suspend () -> Unit) {
+    private fun stopReading() {
+        reading?.cancel()
         tts?.stop()
+    }
+
+    private fun readAloud(reply: String) {
+        reading = scope.launch {
+            val parts = withContext(Dispatchers.Default) {
+                SpokenReply.chunks(SpokenReply.prepare(reply))
+            }
+            if (parts.isEmpty()) {
+                lens.notice = "Nessun testo da leggere"
+                render()
+            }
+            parts.forEachIndexed { i, chunk ->
+                tts?.speak(chunk, TextToSpeech.QUEUE_ADD, null, "reply$i")
+            }
+        }
+    }
+
+    private fun work(message: String, failure: String = "Operazione non riuscita", block: suspend () -> Unit) {
+        stopReading()
         speech?.cancel()
         lens.show(Mode.WAIT, message)
         render()
@@ -259,7 +278,7 @@ class DisplayService : Service() {
     }
 
     private fun dictate() {
-        tts?.stop()
+        stopReading()
         val previous = speech
         previous?.cancel()
         lens.draft = ""
