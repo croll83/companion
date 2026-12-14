@@ -2,6 +2,8 @@ package app.companion.mobile
 
 import android.app.*
 import android.content.Intent
+import android.graphics.Paint
+import android.graphics.Typeface
 import android.os.*
 import android.speech.tts.TextToSpeech
 import com.meta.wearable.dat.core.Wearables
@@ -35,7 +37,14 @@ class DisplayService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var session: DeviceSession? = null
     private var display: Display? = null
-    private val lens = Lens()
+    // Approximate DAT text metrics with Android fonts. Leave room for device font differences.
+    private val bodyPaint = Paint(Paint.SUBPIXEL_TEXT_FLAG).apply { textSize = 100f }
+    private val titlePaint = Paint(bodyPaint).apply { typeface = Typeface.DEFAULT_BOLD }
+    private val lens = Lens { line, start, heading ->
+        val paint = if (heading) titlePaint else bodyPaint
+        val em = if (heading) 13.5f else 19.5f
+        paint.breakText(line, start, minOf(line.length, start + 128), true, em * paint.textSize, null)
+    }
     private var ids = emptyList<String>()
     private var media: Media? = null
     private var lastSelect = 0L
@@ -125,10 +134,11 @@ class DisplayService : Service() {
                     if (cards.value !== card) break
                     val result = d.sendContent {
                         flexBox(direction = Direction.COLUMN, gap = 8) {
-                            flexBox(direction = Direction.COLUMN, padding = 16, background = FlexBoxBackground.CARD) {
-                                text(card.title, style = TextStyle.HEADING)
-                                card.body.lines().filter { it.isNotBlank() }.forEach { line ->
-                                    text(line, style = TextStyle.BODY)
+                            flexBox(direction = Direction.COLUMN, padding = if (card.reading) 6 else 16, background = FlexBoxBackground.CARD) {
+                                text(card.title, style = if (card.reading) TextStyle.META else TextStyle.HEADING)
+                                card.body.lines().forEachIndexed { index, line ->
+                                    if (line.isNotBlank()) text(line, style =
+                                        if (index in card.headings) TextStyle.HEADING else TextStyle.BODY)
                                 }
                             }
                             buttonGroup {

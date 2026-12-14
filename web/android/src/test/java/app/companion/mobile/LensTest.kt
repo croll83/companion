@@ -32,7 +32,7 @@ class LensTest {
         lens.move(-1, false)
         assertEquals(initial - 2, lens.offset)
         lens.move(-1, true)
-        assertEquals(initial - 8, lens.offset)
+        assertEquals(initial - 10, lens.offset)
         assertEquals(Action.NONE, lens.select())
         lens.move(1, true)
         assertEquals(Action.SPEAK, lens.select())
@@ -71,5 +71,34 @@ class LensTest {
         assertEquals(Action.REMOVE, lens.select(2))
         assertThrows(IllegalArgumentException::class.java) { Media("image/png", ByteArray(0)) }
         assertThrows(IllegalArgumentException::class.java) { Media("video/mp4", ByteArray(10485761)) }
+    }
+
+    @Test fun wordBoundariesAndLongTokens() {
+        assertEquals(listOf("un esempio", "completo"), Lens.wrap("un esempio completo", 12))
+        assertEquals(listOf("parola", "lunga"), Lens.wrap("parola lunga", 6))
+        assertEquals(listOf("ciao", "🚀🚀🚀🚀", "🚀"), Lens.wrap("ciao 🚀🚀🚀🚀🚀", 4))
+        assertEquals(listOf("abc", "def", "ghi"), Lens.wrap("abcdefghi", 3))
+    }
+
+    @Test fun measuredLinesRespectCharacterBoundaries() {
+        val fit = { _: String, _: Int, _: Boolean -> 4 }
+        assertEquals(listOf("abc", "🚀de"), Lens.wrap("abc🚀de", fit = fit))
+        assertEquals(listOf("ab", "cd", "efg"), Lens.wrap("ab cd efg", fit = fit))
+    }
+
+    @Test fun compactMarkdownReader() {
+        val raw = "## Titolo\n\n- **Primo**\n- [Secondo](https://example.org)\n```\n**codice**\n```\n" +
+            (1..12).joinToString("\n")
+        lens.read(JSONArray().put(JSONObject().put("role", "assistant").put("text", raw)))
+        val card = lens.card()
+        assertTrue(card.reading)
+        assertEquals(8, card.body.lines().size)
+        assertEquals(setOf(0, 1), card.headings)
+        assertTrue(card.body.startsWith("Companion\nTitolo\n• Primo\n• Secondo\n**codice**"))
+        assertEquals(raw, lens.reply)
+        lens.move(1, true)
+        assertEquals(8, lens.offset)
+        assertTrue(lens.card().headings.isEmpty())
+        assertEquals("4", lens.card().body.lines().first())
     }
 }

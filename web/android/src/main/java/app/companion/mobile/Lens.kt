@@ -3,9 +3,10 @@ package app.companion.mobile
 import org.json.JSONArray
 import java.text.BreakIterator
 
-internal data class LensCard(val title: String, val body: String, val actions: List<String>, val focus: Int = 0)
+internal data class LensCard(val title: String, val body: String, val actions: List<String>, val focus: Int = 0,
+    val reading: Boolean = false, val headings: Set<Int> = emptySet())
 
-internal class Lens {
+internal class Lens(private val fit: ((String, Int, Boolean) -> Int)? = null) {
     enum class Mode { LIST, READ, DICTATE, REVIEW, MEDIA, WAIT, ERROR }
     enum class Action { NONE, OPEN, CLOSE, LIST, SPEAK, DICTATE, REVIEW, SEND, PHOTO, LIBRARY, VIDEO, REMOVE }
     var mode = Mode.WAIT
@@ -17,7 +18,9 @@ internal class Lens {
     var draft = ""
     var media = ""
     var notice = ""
-    var transcript = listOf<String>()
+    private var transcript = listOf<String>()
+    private val headings = mutableSetOf<Int>()
+    private val pageSize get() = if (mode == Mode.READ) 8 else 6
     private val lines get() = if (mode == Mode.READ) transcript else wrap(draft)
     private val buttons get() = when (mode) {
         Mode.READ -> listOf("Rispondi", "Leggi", "Chiudi")
@@ -42,6 +45,7 @@ internal class Lens {
         media = ""
         reply = ""
         val rows = mutableListOf<String>()
+        headings.clear()
         for (i in 0 until chat.length()) {
             val item = chat.getJSONObject(i)
             val agent = item.getString("role") == "assistant"
@@ -50,11 +54,26 @@ internal class Lens {
                 reply = text
                 offset = rows.size
             } else reply = ""
+            headings.add(rows.size)
             rows.add(if (agent) "Companion" else "Tu")
-            rows.addAll(wrap(text))
+            var code = false
+            for (raw in text.lineSequence()) {
+                val line = raw.trim()
+                if (line.startsWith("```")) {
+                    code = !code
+                    continue
+                }
+                if (line.isEmpty()) continue
+                val heading = !code && (titleMarker.containsMatchIn(line) || strong.matches(line))
+                val content = if (code) raw else line.replace(titleMarker, "")
+                    .replace(bullet, "• ").replace(link, "$1")
+                    .replace(strong, "$1").replace(inlineCode, "$1")
+                if (heading) headings.add(rows.size)
+                rows.addAll(wrap(content, heading = heading, fit = fit))
+            }
         }
         transcript = rows.ifEmpty { listOf("Nessun messaggio") }
-        if (reply.isEmpty()) offset = (transcript.size - 6).coerceAtLeast(0)
+        if (reply.isEmpty()) offset = (transcript.size - pageSize).coerceAtLeast(0)
     }
 
     fun move(step: Int, horizontal: Boolean) {
@@ -63,7 +82,7 @@ internal class Lens {
             selected = (selected + step).coerceIn(0, names.lastIndex.coerceAtLeast(0))
         } else if (mode == Mode.READ && focus < 0 ||
             (mode == Mode.REVIEW || mode == Mode.DICTATE) && !horizontal) {
-            offset = (offset + step * if (horizontal) 6 else 2).coerceIn(0, (lines.size - 6).coerceAtLeast(0))
+            offset = (offset + step * if (horizontal) pageSize else 2).coerceIn(0, (lines.size - pageSize).coerceAtLeast(0))
         } else focus = Math.floorMod(focus + step, buttons.size)
     }
 
@@ -104,6 +123,14 @@ internal class Lens {
             Mode.MEDIA -> "Allega"
             else -> names.getOrNull(selected).orEmpty().take(26)
         }
+        if (mode == Mode.READ) {
+            val position = "${offset + 1}/${transcript.size}"
+            val label = if (focus < 0) title else "Azioni"
+            val header = notice.ifEmpty { label.take(20) + " · " + position }
+            val visible = transcript.drop(offset).take(pageSize)
+            return LensCard(header, visible.joinToString("\n"), buttons, focus, reading = true,
+                headings = visible.indices.filterTo(mutableSetOf()) { offset + it in headings })
+        }
         val text = when (mode) {
             Mode.LIST -> names.indices.filter { it in (selected - 1)..(selected + 2) }
                 .joinToString("\n") { (if (it == selected) "› " else "  ") + names[it].take(28) }.ifEmpty { "Nessuna sessione" }
@@ -117,30 +144,46 @@ internal class Lens {
                     else -> if (focus < 0) "Lettura" else "Azioni"
                 }
                 (notice.ifEmpty { prefix }) + " · " + (offset + 1) + "/" + rows.size + "\n" +
-                    rows.drop(offset).take(6).joinToString("\n")
+                    rows.drop(offset).take(pageSize).joinToString("\n")
             }
         }
         return LensCard(title, text, buttons, focus)
     }
 
     companion object {
-        // DAT renders pages, so keep line breaks stable between short and long swipes.
-        fun wrap(text: String): List<String> = text.lines().flatMap { line ->
+        private val titleMarker = Regex("^#{1,6} +")
+        private val bullet = Regex("^[-*+] +")
+        private val strong = Regex("""\*\*([^*]+)\*\*""")
+        private val inlineCode = Regex("""`([^`]+)`""")
+        private val link = Regex("""\[([^]]+)]\(https?://[^)]+\)""")
+
+        // Prefer whitespace. Only break a long token at a character boundary.
+        fun wrap(text: String, width: Int = 28, heading: Boolean = false,
+                 fit: ((String, Int, Boolean) -> Int)? = null): List<String> = text.lines().flatMap { line ->
             val rows = mutableListOf<String>()
             val iterator = BreakIterator.getCharacterInstance().apply { setText(line) }
             var start = 0
-            var count = 0
-            while (true) {
-                val end = iterator.next()
-                if (end == BreakIterator.DONE) break
-                if (++count == 28) {
-                    rows.add(line.substring(start, end))
-                    start = end
-                    count = 0
+            while (start < line.length) {
+                var end = start
+                var space = -1
+                val limit = fit?.invoke(line, start, heading)?.let { start + it } ?: line.length
+                val maxChars = if (fit == null) width else 55
+                for (i in 1..maxChars) {
+                    if (end == line.length) break
+                    val next = iterator.next()
+                    if (next > limit && end > start) break
+                    if (line[end].isWhitespace()) space = end
+                    end = next
                 }
+                if (end < line.length && !line[end].isWhitespace() && space > start) {
+                    end = space
+                }
+                rows.add(line.substring(start, end).trimEnd())
+                start = end
+                while (start < line.length && line[start].isWhitespace()) start++
+                if (start < line.length) iterator.following(start - 1)
             }
-            if (start < line.length || rows.isEmpty()) rows.add(line.substring(start))
-            rows
+            rows.ifEmpty { listOf("") }
         }
     }
 }
