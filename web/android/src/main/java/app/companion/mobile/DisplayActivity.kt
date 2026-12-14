@@ -175,12 +175,6 @@ class DisplayActivity : ComponentActivity() {
         val open = button("Collega Meta AI") { connect() }
         val mic = button("Autorizza dettatura") { permission.launch(Permission.MICROPHONE) }
         val camera = button("Autorizza fotocamera") { permission.launch(Permission.CAMERA) }
-        val tap = CheckBox(this).apply {
-            text = "Apri le notifiche sugli occhiali"
-            isChecked = prefs.getBoolean("tapGlasses", false)
-            setOnCheckedChangeListener { _, enabled -> prefs.edit().putBoolean("tapGlasses", enabled).apply() }
-            box.addView(this)
-        }
         label("Su e giù scorrono il testo. Destra e sinistra cambiano pagina. Un tocco apre le azioni. Controlla la bozza prima di inviarla.", 15f)
         val pair = button("Abbina icona in griglia") { launcher(true) }
         val revoke = button("Disattiva icona in griglia") { launcher(false) }
@@ -209,7 +203,7 @@ class DisplayActivity : ComponentActivity() {
                     prefs.edit().putBoolean("glasses", registered).apply()
                 info.text = if (registered) "Registrato con Meta AI" else "Meta AI · " + reg.name
                 open.text = if (registered) "Apri sessioni" else "Collega Meta AI"
-                listOf(mic, camera, tap, pair, revoke, stop, disconnect).forEach { it.isEnabled = registered }
+                listOf(mic, camera, pair, revoke, stop, disconnect).forEach { it.isEnabled = registered }
                 if (registered && requested != null) connect()
             }
         }
