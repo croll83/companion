@@ -1295,13 +1295,13 @@ export class WsBridge {
 
   /** Send a user message into a session programmatically (no browser required).
    *  Used by the agent executor, the Linear bridge and POST /sessions/:id/message. */
-  injectUserMessage(sessionId: string, content: string): void {
+  injectUserMessage(sessionId: string, content: string, media?: import("./session-delivery.js").MessageMedia): void {
     const session = this.sessions.get(sessionId);
     if (!session) {
       console.error(`[ws-bridge] Cannot inject message: session ${sessionId} not found`);
       return;
     }
-    this.routeBrowserMessage(session, { type: "user_message", content });
+    this.routeBrowserMessage(session, { type: "user_message", content, ...(media ? { images: [media] } : {}) });
   }
 
   /** Configure MCP servers on a session programmatically (no browser required).

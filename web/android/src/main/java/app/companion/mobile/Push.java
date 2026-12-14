@@ -57,6 +57,28 @@ public final class Push extends FirebaseMessagingService {
     }
 
     @Override public void onMessageReceived(RemoteMessage message) {
+        if ("open".equals(message.getData().get("display"))) {
+            var prefs = getSharedPreferences(Client.PREFS, 0);
+            long age = System.currentTimeMillis() - message.getSentTime();
+            if (!prefs.getBoolean("glasses", false) || !prefs.getBoolean("allowLauncher", false)
+                    || age < -15000 || age > 20000 || DisplayService.Companion.getRunning()) return;
+            try {
+                if (message.getPriority() == RemoteMessage.PRIORITY_HIGH) {
+                    startForegroundService(new Intent(this, DisplayService.class));
+                    return;
+                }
+            } catch (IllegalStateException | SecurityException ignored) { /* Android requires a tap. */ }
+            if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED) return;
+            NotificationManager manager = getSystemService(NotificationManager.class);
+            manager.createNotificationChannel(new NotificationChannel(CHANNEL, "Risposte", NotificationManager.IMPORTANCE_HIGH));
+            PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, DisplayActivity.class)
+                    .setAction("open").putExtra("show", ""), PendingIntent.FLAG_IMMUTABLE);
+            manager.notify(22, new Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.notification)
+                    .setContentTitle("Companion").setContentText("Tocca per aprire il Display")
+                    .setContentIntent(open).setAutoCancel(true).setTimeoutAfter(20000).build());
+            return;
+        }
         String id = message.getData().get("session");
         if (!Client.validId(id)) return;
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
@@ -75,9 +97,18 @@ public final class Push extends FirebaseMessagingService {
             if (!data.optString("title").isEmpty()) title = data.getString("title");
             if (!data.optString("preview").isEmpty()) text = data.getString("preview");
         } catch (Exception ignored) { /* Network, login or older server. */ }
-        manager.notify(id, 1, new Notification.Builder(this, CHANNEL)
+        Notification.Builder builder = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.notification).setContentTitle(title)
                 .setContentText(text).setAutoCancel(true)
-                .setContentIntent(tap).build());
+                .setContentIntent(tap);
+        if (getSharedPreferences(Client.PREFS, 0).getBoolean("glasses", false)) {
+            Intent show = new Intent(this, DisplayActivity.class).setAction("display." + id)
+                    .putExtra("show", id).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            PendingIntent glasses = PendingIntent.getActivity(this, 0, show, PendingIntent.FLAG_IMMUTABLE);
+            builder.addAction(new Notification.Action.Builder(null, "Occhiali", glasses).build());
+            if (getSharedPreferences(Client.PREFS, 0).getBoolean("tapGlasses", false))
+                builder.setContentIntent(glasses);
+        }
+        manager.notify(id, 1, builder.build());
     }
 }

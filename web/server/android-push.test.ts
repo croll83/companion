@@ -37,6 +37,10 @@ it("pairs a phone, hides server credentials and alerts only for unread turns", a
     expect((await post("invalid")).status).toBe(400);
     const token = "device".repeat(10);
     expect((await post(token)).ok).toBe(true);
+    // Pairing opens a short window on the private phone interface only.
+    const pair = await app.request("/android/display/pair", { method: "POST" });
+    expect((await pair.json()).code).toMatch(/^\d{8}$/);
+    expect((await app.request("/android/display/revoke", { method: "POST" })).ok).toBe(true);
     result();
     await vi.advanceTimersByTimeAsync(3000);
     expect(send).not.toHaveBeenCalled();

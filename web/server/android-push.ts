@@ -1,14 +1,11 @@
-import { createSign } from "node:crypto";
+import { pairDisplay, forgetDisplay } from "./display-launcher.js";
+import { sendAndroidPush } from "./android-fcm.js";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Hono } from "hono";
 import { COMPANION_HOME } from "./paths.js";
 import { companionBus } from "./event-bus.js";
 import { sessionUnread } from "./session-unread.js";
-
-const scope = "https://www.googleapis.com/auth/firebase.messaging";
-const oauth = "https://oauth2.googleapis.com/token";
-const encode = (obj: object) => Buffer.from(JSON.stringify(obj)).toString("base64url");
 
 // Private single-phone installation. Both Firebase exports stay outside the package.
 export function registerAndroidPush(api: Hono, home = COMPANION_HOME) {
@@ -29,6 +26,15 @@ export function registerAndroidPush(api: Hono, home = COMPANION_HOME) {
     } };
   }
 
+  api.post("/android/display/pair", (c) => {
+    c.header("Cache-Control", "no-store");
+    if (!phone) return c.json({ error: "No phone registered" }, 409);
+    return c.json({ code: pairDisplay(home) });
+  });
+  api.post("/android/display/revoke", (c) => {
+    forgetDisplay(home);
+    return c.json({ ok: true });
+  });
   api.get("/android/config", (c) => {
     try { return c.json(settings().config); }
     catch { return c.json({ error: "Android push not configured" }, 503); }
@@ -43,27 +49,8 @@ export function registerAndroidPush(api: Hono, home = COMPANION_HOME) {
 
   async function notify(sessionId: string) {
     if (!phone || !sessionUnread.isUnread(sessionId)) return;
-    // FCM permits a service account from a separate sender project.
     const { account, config } = settings();
-    const now = Math.floor(Date.now() / 1000);
-    const claims = { iss: account.client_email, scope, aud: oauth, iat: now, exp: now + 3600 };
-    const data = encode({ alg: "RS256", typ: "JWT" }) + "." + encode(claims);
-    const signature = createSign("RSA-SHA256").update(data).sign(account.private_key, "base64url");
-    const response = await fetch(oauth, {
-      method: "POST", signal: AbortSignal.timeout(10000), redirect: "error",
-      body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion: data + "." + signature }),
-    });
-    if (!response.ok) throw new Error("OAuth failed");
-    const { access_token } = await response.json() as { access_token: string };
-    if (!access_token || !sessionUnread.isUnread(sessionId)) return;
-    const sent = await fetch("https://fcm.googleapis.com/v1/projects/" + encodeURIComponent(config.project) + "/messages:send", {
-      method: "POST", signal: AbortSignal.timeout(10000), redirect: "error",
-      headers: { authorization: "Bearer " + access_token, "content-type": "application/json" },
-      // Nothing from the conversation, including its title, goes through Google.
-      body: JSON.stringify({ message: { token: phone, data: { session: sessionId },
-        android: { priority: "HIGH", ttl: "300s" } } }),
-    });
-    if (!sent.ok) throw new Error("FCM failed");
+    await sendAndroidPush(account, config, phone, { session: sessionId }, "300s", () => sessionUnread.isUnread(sessionId));
   }
 
   const result = ({ sessionId }: { sessionId: string }) => {

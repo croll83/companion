@@ -47,3 +47,24 @@ if (wearerConfirmed) {
 * Errors are `login`, `invalid_request` and `unavailable`. Handle a missing provider and permission failures separately.
 
 No tools, approvals, raw credentials or administrative endpoints are exposed through this interface. The caller is trusted to obtain voice confirmation. The boolean flag alone cannot establish consent.
+
+## Meta Ray-Ban Display beta
+
+The same APK contains Meta Wearables DAT 1.1.1. The phone works independently of Meta AI. Configure the Android package and release signing certificate in Wearables Developer Center. Enable Display, Inputs, Speech, Camera and optionally Voice Invocations on the Beta channel. These experimental capabilities require a supported device, firmware, tester account and Meta AI app. Supply COMPANION_DAT_ID and COMPANION_DAT_CLIENT in the build environment for Beta. The client values are visible in the manifest of a distributed APK. Keep signing keys and server credentials separate. With neither variable, local builds use the SDK development placeholders.
+
+1. Sign in to your server, then press Back from the root of Companion and choose **Occhiali Meta**.
+2. Select **Collega Meta AI**, grant Nearby Devices access and complete registration. Grant speech and camera individually for the features you want.
+3. Choose **Apri sessioni**. The notification action **Occhiali** opens the corresponding chat. The checkbox also routes a normal notification tap to the glasses. Forwarding and selection on a paired device depend on Meta AI. Voice launch requires approval from Meta. A launcher web app is separate from the Android package.
+4. Use vertical swipes for the list and two-line scrolling, horizontal swipes for six lines. Select to switch from reading to actions. Swipe to choose an action and select again. **Leggi** uses Android text to speech on the current audio output. **Chiudi** leaves the conversation without stopping the agent.
+5. Choose **Rispondi** to dictate, **Fine** to review and **Invia** to submit. A transcript alone never sends. Use **Cancella** to dictate again. Back gestures are device-dependent. A disconnected session discards unsent drafts.
+6. In review, use **Allega** to capture a photo, a five-second silent video, or select a JPEG, PNG or MP4 in the Android file picker. For the latter, bring Companion to the foreground from its ongoing notification. Files must be available on the phone and at most 10 MiB. Check the destination and file before confirming. Video is delivered as an attachment, and model support varies.
+
+A server with the media route is required for attachments. Delivery errors can mean the server accepted a message before the connection dropped. Check the conversation before retrying. Background display use is limited to an active connected-device service with a stop action and an inactivity timeout.
+
+### Optional grid icon
+
+Run the launcher as a dedicated process with Bun from the web directory. Configure DISPLAY_ORIGIN with the external HTTPS origin, DISPLAY_PORT with a free local port, and COMPANION_HOME with the same private configuration directory used by the server. Start it with `bun server/display-launcher.ts`. Route a dedicated HTTPS hostname to this loopback listener only. Keep the Companion API private. The launcher exposes a static page, script, icon, wearable manifest, pairing and wake operations. It cannot retrieve chat contents.
+
+Install the launcher's HTTPS URL as a Meta Web App. In the phone app choose **Abbina icona in griglia** and enter the eight digits on the glasses. The code expires after five minutes or five incorrect guesses. Pairing again or selecting **Disattiva icona in griglia** revokes the existing browser credential. A paired browser can ask the phone to open the session list once every ten seconds. Firebase delivery is best effort. If background launch is restricted, use the phone notification.
+
+[Pairing screen](display-pair.png) · [MockDevice review on Android](display-review.png)

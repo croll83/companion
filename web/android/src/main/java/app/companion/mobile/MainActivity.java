@@ -94,6 +94,7 @@ public final class MainActivity extends Activity {
             }
         });
         if (origin.isEmpty()) setup(); else open(getIntent());
+        DisplayActivity.handleLaunch(this, getIntent());
     }
 
     private boolean trusted(String url) {
@@ -115,6 +116,7 @@ public final class MainActivity extends Activity {
                 String next = Client.origin(input.getText().toString());
                 if (!origin.equals(next)) {
                     getSharedPreferences(Client.PREFS, 0).edit().clear().putString(Client.SERVER, next).apply();
+                    stopService(new Intent(this, DisplayService.class));
                     origin = next;
                     sawSessions = false;
                     web.clearHistory();
@@ -133,6 +135,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        DisplayActivity.handleLaunch(this, intent);
         if (!origin.isEmpty() && intent.hasExtra("session")) open(intent);
     }
 
@@ -170,10 +173,11 @@ public final class MainActivity extends Activity {
     @Override public void onBackPressed() {
         if (web.canGoBack()) web.goBack();
         else new AlertDialog.Builder(this).setTitle("Companion · " + Push.status)
-                .setItems(new String[]{"Ricarica", "Server", "Esci"}, (d, i) -> {
+                .setItems(new String[]{"Ricarica", "Server", "Occhiali Meta", "Esci"}, (d, i) -> {
                     if (i == 0) { sawSessions = false; web.reload(); }
                     if (i == 1) setup();
-                    if (i == 2) finish();
+                    if (i == 2) startActivity(new Intent(this, DisplayActivity.class));
+                    if (i == 3) finish();
                 }).show();
     }
 
