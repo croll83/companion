@@ -1,0 +1,75 @@
+package app.companion.mobile;
+
+import android.Manifest;
+import android.app.*;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.os.Build;
+import com.google.firebase.messaging.FirebaseMessaging;
+import com.google.firebase.messaging.FirebaseMessagingService;
+import com.google.firebase.messaging.RemoteMessage;
+import org.json.JSONObject;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ExecutorService;
+
+public final class Push extends FirebaseMessagingService {
+    private static final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private static final String CHANNEL = "answers";
+
+    static volatile String status = "Notifiche da verificare";
+
+    static void enable(Activity activity) {
+        if (activity.isFinishing() || activity.isDestroyed()) return;
+        if (Build.VERSION.SDK_INT >= 33 && activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            status = "Notifiche disattivate";
+            var prefs = activity.getSharedPreferences(Client.PREFS, 0);
+            if (!prefs.getBoolean("asked", false)) {
+                prefs.edit().putBoolean("asked", true).apply();
+                activity.requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 2);
+            }
+            return;
+        }
+        CompanionApp app = (CompanionApp) activity.getApplication();
+        worker.execute(() -> {
+            try {
+                Client client = new Client(app);
+                JSONObject config = new JSONObject(client.request("android/config", null));
+                var prefs = app.getSharedPreferences(Client.PREFS, 0);
+                if (!client.origin.equals(prefs.getString(Client.SERVER, ""))) return;
+                status = "Registrazione notifiche";
+                app.configure(config);
+                prefs.edit().putString("firebase", config.toString()).apply();
+                FirebaseMessaging.getInstance().getToken().addOnSuccessListener(worker,
+                        token -> register(client, token)).addOnFailureListener(e -> status = "Firebase non disponibile");
+            } catch (Exception ignored) { status = "Push non configurato o server offline"; }
+        });
+    }
+
+    private static void register(Client client, String token) {
+        try { client.request("android/device", new JSONObject().put("token", token)); status = "Notifiche attive"; }
+        catch (Exception ignored) { status = "Registrazione non riuscita"; }
+    }
+
+    @Override public void onNewToken(String token) {
+        try { register(new Client(this), token); }
+        catch (Exception ignored) { /* Await login. */ }
+    }
+
+    @Override public void onMessageReceived(RemoteMessage message) {
+        String id = message.getData().get("session");
+        if (!Client.validId(id)) return;
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) return;
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        manager.createNotificationChannel(new NotificationChannel(CHANNEL, "Risposte", NotificationManager.IMPORTANCE_HIGH));
+        Intent open = new Intent(this, MainActivity.class).putExtra("session", id)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent tap = PendingIntent.getActivity(this, id.hashCode(), open,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        manager.notify(id, 1, new Notification.Builder(this, CHANNEL)
+                .setSmallIcon(R.drawable.notification).setContentTitle("Companion")
+                .setContentText("Nuova risposta in una sessione").setAutoCancel(true)
+                .setContentIntent(tap).build());
+    }
+}

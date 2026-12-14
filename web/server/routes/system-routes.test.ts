@@ -973,3 +973,33 @@ describe("/api/system/codex-cli", () => {
   });
 });
 
+
+describe("GET /api/sessions/:id/chat", () => {
+  // A wearable only needs recent top-level text, even when tools return large files.
+  it.each(["claude", "codex"])("limits %s chat and excludes private blocks", async (backend) => {
+    launcher.getSession.mockReturnValue({ backend } as any);
+    wsBridge.getSession.mockReturnValue({ messageHistory: [
+      ...Array.from({ length: 14 }, (_, i) => ({ type: "user_message", content: String(i) })),
+      { type: "assistant", parent_tool_use_id: "tool", message: { content: [{ type: "text", text: "hidden" }] } },
+      { type: "assistant", message: { content: [
+        { type: "thinking", thinking: "hidden" }, { type: "tool_use", input: {} },
+        { type: "text", text: "answer" }, { type: "text", text: "x".repeat(3000) },
+      ] } },
+    ] } as any);
+    const response = await app.request("/api/sessions/example/chat");
+    const chat = await response.json();
+    expect(chat).toHaveLength(12);
+    expect(chat[0]).toEqual({ role: "user", text: "3" });
+    expect(chat[11]).toEqual({ role: "assistant", text: "answer\n" + "x".repeat(1992) + "…" });
+  });
+
+  // Prevent a stale wearable shortcut from exposing archived conversations.
+  it("rejects archived or unknown sessions and handles empty history", async () => {
+    for (const info of [undefined, { archived: true }]) {
+      launcher.getSession.mockReturnValue(info);
+      expect((await app.request("/api/sessions/example/chat")).status).toBe(404);
+    }
+    launcher.getSession.mockReturnValue({});
+    expect(await (await app.request("/api/sessions/example/chat")).json()).toEqual([]);
+  });
+});

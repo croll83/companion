@@ -361,6 +361,31 @@ export function registerSystemRoutes(
     }
   });
 
+  // Short, chronological, speech-friendly view shared by both adapters.
+  // Never send tool arguments, reasoning, attachments or subagent messages.
+  api.get("/sessions/:id/chat", (c) => {
+    const id = c.req.param("id");
+    const info = deps.launcher.getSession(id);
+    if (!info || info.archived) return c.json({ error: "Session unavailable" }, 404);
+    const history = deps.wsBridge.getSession(id)?.messageHistory ?? [];
+    const messages = [];
+    for (let i = history.length - 1; i >= 0 && messages.length < 12; i--) {
+      const entry = history[i];
+      let text = "";
+      if (entry.type === "user_message") text = entry.content;
+      if (entry.type === "assistant" && !entry.parent_tool_use_id) {
+        text = entry.message.content.filter((b) => b.type === "text").map((b) => b.text).join("\n");
+      }
+      text = text.trim();
+      if (text) messages.push({
+        role: entry.type === "user_message" ? "user" : "assistant",
+        text: text.length > 2000 ? text.slice(0, 1999) + "…" : text,
+      });
+    }
+    c.header("Cache-Control", "no-store");
+    return c.json(messages.reverse());
+  });
+
   // Works for dead sessions too: the message is queued and the CLI relaunched
   // on its saved conversation (see deliverUserMessage). Archived → 409.
   api.post("/sessions/:id/message", async (c) => {
