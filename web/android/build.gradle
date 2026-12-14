@@ -3,6 +3,13 @@ plugins {
     id 'org.jetbrains.kotlin.android' version '2.2.21'
 }
 
+def datId = System.getenv('COMPANION_DAT_ID') ?: '0'
+def datClient = System.getenv('COMPANION_DAT_CLIENT') ?: '0'
+if ((datId != '0' || datClient != '0') &&
+        (!(datId ==~ /[0-9]+/) || !datClient.startsWith("AR|${datId}|") || datClient.endsWith('|'))) {
+    throw new GradleException('Check the wearable application ID and client token together')
+}
+
 android {
     namespace 'app.companion.mobile'
     compileSdk 36
@@ -10,9 +17,9 @@ android {
         applicationId 'app.companion.mobile'
         minSdk 29
         targetSdk 36
-        versionCode 4
-        versionName '0.2.0'
-        manifestPlaceholders = [datId: System.getenv('COMPANION_DAT_ID') ?: '0', datClient: System.getenv('COMPANION_DAT_CLIENT') ?: '0']
+        versionCode 5
+        versionName '0.2.1'
+        manifestPlaceholders = [datId: datId, datClient: datClient]
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
