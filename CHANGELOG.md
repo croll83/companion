@@ -1,5 +1,43 @@
 # Changelog
 
+## [1.18.0](https://github.com/croll83/companion/compare/the-companion-v1.17.1...the-companion-v1.18.0) (2026-12-15)
+
+
+### Features
+
+* **android:** add a color Home, compact sessions and full-page reading on glasses ([0a31ce3](https://github.com/croll83/companion/commit/0a31ce35db2684f00fee3083ba610df3a76efe6c))
+* **android:** add a web client with push alerts and a signed app chat interface ([ce9126b](https://github.com/croll83/companion/commit/ce9126bc5b17e40fda77e8dd323ea1e9fe7da1f5))
+* **android:** add a web client with push alerts and a signed app chat interface ([3830bfe](https://github.com/croll83/companion/commit/3830bfe9fcb09437cee5763ede5181ce53070b49))
+* **android:** expand reply previews and target glasses notification actions ([4dc0495](https://github.com/croll83/companion/commit/4dc0495d1b729b52bcbe4736fbccc7de4f27cd42))
+* **android:** expand reply previews and target glasses notification actions ([9b842d7](https://github.com/croll83/companion/commit/9b842d7c1a60b462b1b0b167ce2bd173e3bac2b2))
+* **android:** group display sessions and style conversation cards ([63c505d](https://github.com/croll83/companion/commit/63c505d6ec5271d8b26f50f56191149e70d95121))
+* **android:** group glasses sessions by domain and support longer dictation ([cb6e66a](https://github.com/croll83/companion/commit/cb6e66a9699814ab495ad45d71f58ab4fe5328e8))
+* **android:** group glasses sessions by domain and support longer dictation ([da28424](https://github.com/croll83/companion/commit/da28424bf62ee9abaca8d7d1a86eae7a820b7620))
+* **android:** improve chat reading on Meta Display ([44ae3b2](https://github.com/croll83/companion/commit/44ae3b24b0a3da4d2f3a8057fa6cab58c8620fc7))
+* **android:** improve session navigation and reading on glasses ([206f2d7](https://github.com/croll83/companion/commit/206f2d7c5fb3d25ff6f75f9de4fa10943b546c0e))
+* **android:** prepare replies for Italian text to speech on glasses ([5772502](https://github.com/croll83/companion/commit/577250235f042dca8d9c4240f625d0d0cf53e848))
+* **android:** prepare replies for Italian text to speech on glasses ([4e61292](https://github.com/croll83/companion/commit/4e61292eda19791bb0e89cb48f1497bfd257a349))
+* **android:** read and reply to sessions on Meta Ray-Ban Display ([0376128](https://github.com/croll83/companion/commit/0376128842280698f56180686d7c7ffd62505832))
+* **android:** read and reply to sessions on Meta Ray-Ban Display ([df7821a](https://github.com/croll83/companion/commit/df7821af3f450e9363af258886de3a6af6594549))
+* **android:** render color carousels and a full-page reader on glasses ([79b2a37](https://github.com/croll83/companion/commit/79b2a37ff45179d01aff36c432e04a02482ebc58))
+* **android:** show session titles and short reply previews in notifications ([bfb522f](https://github.com/croll83/companion/commit/bfb522fff09d0634aba7db49474b42aa60a35973))
+* **android:** show session titles and short reply previews in notifications ([a0731b8](https://github.com/croll83/companion/commit/a0731b8f8ef5d5fe6c47b6b0900a82f1f65dc965))
+* **android:** wrap glasses chat by word and format compact reading pages ([d12aaf5](https://github.com/croll83/companion/commit/d12aaf59815e888c779e85135977ea3b2c064254))
+* **web:** show backend logos and animate active replies ([15a23cb](https://github.com/croll83/companion/commit/15a23cb126860597d7a5ba0881559e2acfb7d036))
+* **web:** show backend logos and animate active replies ([e09a0c5](https://github.com/croll83/companion/commit/e09a0c52a61ebd49a0bd25aa43d4bb62719cbe0c))
+
+
+### Bug Fixes
+
+* **android:** defer reading Firebase settings until first device unlock ([d2a1164](https://github.com/croll83/companion/commit/d2a11649958c208ea243137606a45c14589090b6))
+* **android:** keep glasses behind the explicit notification action ([f5e9b7a](https://github.com/croll83/companion/commit/f5e9b7aa14547c353f3ab08f69eca41024063435))
+* **android:** open reply notifications on the phone by default ([930b858](https://github.com/croll83/companion/commit/930b858146988c51e19f15c251fa9d095e61533a))
+* **android:** save file viewer downloads with the system picker ([d84d6ea](https://github.com/croll83/companion/commit/d84d6ea029d48e21a3f0a927fb4059d3521b8aa1))
+* **android:** save file viewer downloads with the system picker ([77db774](https://github.com/croll83/companion/commit/77db7745ed097dd8a6e0411b21d9865d094c76d5))
+* **android:** send notifications to the client Firebase project ([ea5fc20](https://github.com/croll83/companion/commit/ea5fc205a3fd296a0d8bfecde02829643a12d122))
+* **android:** validate Meta registration settings and request Bluetooth first ([17e4b2d](https://github.com/croll83/companion/commit/17e4b2de71e150cfb7eda60b0bd434935c61e356))
+* **android:** validate Meta registration settings and request Bluetooth first ([c25e550](https://github.com/croll83/companion/commit/c25e550d7a43d48216b99e7e649a5da2757f138d))
+
 ## [1.17.1](https://github.com/croll83/companion/compare/the-companion-v1.17.0...the-companion-v1.17.1) (2026-12-11)
 
 
