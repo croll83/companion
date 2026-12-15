@@ -20,7 +20,7 @@ class LensTest {
         lens.show(Mode.LIST)
         assertEquals(Action.NONE, lens.select())
         lens.move(1, false)
-        assertTrue(lens.card().body.contains("› Due"))
+        assertTrue(lens.card().items.single { it.selected }.name == "Due")
         assertEquals(Action.OPEN, lens.select())
         assertEquals(Action.NONE, lens.back())
         assertFalse(lens.menu.inDomain)
@@ -109,5 +109,32 @@ class LensTest {
         assertEquals(8, lens.offset)
         assertTrue(lens.card().headings.isEmpty())
         assertEquals("4", lens.card().body.lines().first())
+    }
+
+    @Test fun panelDistinguishesMarkdownAndRolesAfterScrolling() {
+        val raw = "> Citazione\n- [x] Fatto\n- [ ] Da fare\n~~~\n**literal**\n~~~\n" + "riga\n".repeat(12)
+        lens.read(JSONArray().put(JSONObject().put("role", "user").put("text", "Domanda"))
+            .put(JSONObject().put("role", "assistant").put("text", raw)))
+        val card = lens.card()
+        assertEquals(LineStyle.ANSWER, card.styles[0])
+        assertEquals(LineStyle.QUOTE, card.styles[1])
+        assertEquals(LineStyle.CODE, card.styles[4])
+        assertTrue(card.body.contains("Citazione\n✓ Fatto\n○ Da fare\n**literal**"))
+        assertEquals(raw, lens.reply)
+        lens.move(-1, false)
+        assertEquals(LineStyle.QUESTION, lens.card().styles[0])
+        assertEquals(LineStyle.ANSWER, lens.card().styles[2])
+        lens.move(1, true)
+        assertTrue(lens.card().styles.isEmpty())
+        assertNotEquals(card.position, lens.card().position)
+    }
+
+    @Test fun titleAndState() {
+        assertEquals("abc…", "abc🚀xyz".caption(4))
+        assertEquals("a b", "a\n b".caption(8))
+        for (mode in listOf(Mode.DICTATE, Mode.REVIEW, Mode.ERROR, Mode.WAIT, Mode.MEDIA)) {
+            lens.show(mode)
+            assertEquals(mode, lens.card().mode)
+        }
     }
 }

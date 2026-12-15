@@ -43,7 +43,7 @@ class DisplayService : Service() {
     private val titlePaint = Paint(bodyPaint).apply { typeface = Typeface.DEFAULT_BOLD }
     private val lens = Lens { line, start, heading ->
         val paint = if (heading) titlePaint else bodyPaint
-        val em = if (heading) 13.5f else 19.5f
+        val em = if (heading) 13.5f else 18.5f
         paint.breakText(line, start, minOf(line.length, start + 128), true, em * paint.textSize, null)
     }
     private val favorites by lazy { getSharedPreferences("display-favorites", MODE_PRIVATE) }
@@ -135,14 +135,8 @@ class DisplayService : Service() {
                 for (attempt in 0..1) {
                     if (cards.value !== card) break
                     val result = d.sendContent {
-                        flexBox(direction = Direction.COLUMN, gap = 8) {
-                            flexBox(direction = Direction.COLUMN, padding = if (card.reading) 6 else 16, background = FlexBoxBackground.CARD) {
-                                text(card.title, style = if (card.reading) TextStyle.META else TextStyle.HEADING)
-                                card.body.lines().forEachIndexed { index, line ->
-                                    if (line.isNotBlank()) text(line, style =
-                                        if (index in card.headings) TextStyle.HEADING else TextStyle.BODY)
-                                }
-                            }
+                        flexBox(direction = Direction.COLUMN, gap = 8, paddingStart = 12, paddingEnd = 16) {
+                            renderPanel(card)
                             buttonGroup {
                                 card.actions.forEachIndexed { index, label ->
                                     val tap = { scope.launch { if (cards.value === card) select(index) }; Unit }

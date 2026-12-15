@@ -4,7 +4,11 @@ import org.json.JSONArray
 import java.text.BreakIterator
 
 internal data class LensCard(val title: String, val body: String, val actions: List<String>, val focus: Int = 0,
-    val reading: Boolean = false, val headings: Set<Int> = emptySet())
+    val reading: Boolean = false, val headings: Set<Int> = emptySet(),
+    val items: List<SessionMenu.Item> = emptyList(), val position: String = "",
+    val styles: Map<Int, LineStyle> = emptyMap(), val mode: Lens.Mode = Lens.Mode.LIST)
+
+internal enum class LineStyle { QUESTION, ANSWER, QUOTE, CODE }
 
 internal class Lens(private val fit: ((String, Int, Boolean) -> Int)? = null) {
     enum class Mode { LIST, READ, DICTATE, REVIEW, MEDIA, WAIT, ERROR }
@@ -18,6 +22,7 @@ internal class Lens(private val fit: ((String, Int, Boolean) -> Int)? = null) {
     var media = ""
     var notice = ""
     private var transcript = listOf<String>()
+    private val styles = mutableMapOf<Int, LineStyle>()
     private val headings = mutableSetOf<Int>()
     private val pageSize get() = if (mode == Mode.READ) 8 else 6
     private val lines get() = if (mode == Mode.READ) transcript else wrap(draft)
@@ -45,6 +50,7 @@ internal class Lens(private val fit: ((String, Int, Boolean) -> Int)? = null) {
         reply = ""
         val rows = mutableListOf<String>()
         headings.clear()
+        styles.clear()
         for (i in 0 until chat.length()) {
             val item = chat.getJSONObject(i)
             val agent = item.getString("role") == "assistant"
@@ -53,22 +59,27 @@ internal class Lens(private val fit: ((String, Int, Boolean) -> Int)? = null) {
                 reply = text
                 offset = rows.size
             } else reply = ""
+            styles[rows.size] = if (agent) LineStyle.ANSWER else LineStyle.QUESTION
             headings.add(rows.size)
             rows.add(if (agent) "Companion" else "Tu")
             var code = false
             for (raw in text.lineSequence()) {
                 val line = raw.trim()
-                if (line.startsWith("```")) {
+                if (line.startsWith("```") || line.startsWith("~~~")) {
                     code = !code
                     continue
                 }
                 if (line.isEmpty()) continue
+                val quote = !code && line.startsWith("> ")
                 val heading = !code && (titleMarker.containsMatchIn(line) || strong.matches(line))
-                val content = if (code) raw else line.replace(titleMarker, "")
+                val content = if (code) raw else line.removePrefix("> ").replace(titleMarker, "")
                     .replace(bullet, "• ").replace(link, "$1")
-                    .replace(strong, "$1").replace(inlineCode, "$1")
-                if (heading) headings.add(rows.size)
-                rows.addAll(wrap(content, heading = heading, fit = fit))
+                    .replace("• [x] ", "✓ ").replace("• [ ] ", "○ ").replace(strong, "$1").replace(inlineCode, "$1")
+                for (part in wrap(content, heading = heading, fit = fit)) {
+                    if (heading) headings.add(rows.size)
+                    if (code || quote) styles[rows.size] = if (code) LineStyle.CODE else LineStyle.QUOTE
+                    rows.add(part)
+                }
             }
         }
         transcript = rows.ifEmpty { listOf("Nessun messaggio") }
@@ -135,14 +146,15 @@ internal class Lens(private val fit: ((String, Int, Boolean) -> Int)? = null) {
             Mode.LIST -> return menu.card(focus)
             Mode.WAIT, Mode.ERROR -> "Companion"
             Mode.MEDIA -> "Allega"
-            else -> menu.currentName.take(26)
+            else -> menu.currentName
         }
         if (mode == Mode.READ) {
-            val position = "${offset + 1}/${transcript.size}"
+            val position = "${minOf(offset + pageSize, transcript.size) * 100L / transcript.size}%"
             val label = if (focus < 0) title else "Azioni"
-            val header = notice.ifEmpty { label.take(20) + " · " + position }
+            val header = notice.ifEmpty { label.ifBlank { "Chat" } }
             val visible = transcript.drop(offset).take(pageSize)
-            return LensCard(header, visible.joinToString("\n"), buttons, focus, reading = true,
+            return LensCard(header, visible.joinToString("\n"), buttons, focus, reading = true, position = position, mode = mode,
+                styles = visible.indices.mapNotNull { i -> styles[offset + i]?.let { i to it } }.toMap(),
                 headings = visible.indices.filterTo(mutableSetOf()) { offset + it in headings })
         }
         val text = when (mode) {
@@ -161,7 +173,7 @@ internal class Lens(private val fit: ((String, Int, Boolean) -> Int)? = null) {
                     rows.drop(offset).take(pageSize).joinToString("\n")
             }
         }
-        return LensCard(title, text, buttons, focus)
+        return LensCard(title, text, buttons, focus, mode = mode)
     }
 
     companion object {
