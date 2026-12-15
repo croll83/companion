@@ -174,4 +174,24 @@ class LensTest {
             assertEquals(mode, lens.card().mode)
         }
     }
+
+    // Visual focus follows the same index as the physical pinch, including the send action.
+    @Test fun nativeControlsFollowGestures() {
+        lens.read(JSONArray().put(JSONObject().put("role", "assistant").put("text", "Hello")))
+        assertTrue(lens.card().controls().isEmpty())
+        lens.select()
+        assertEquals(listOf("Leggi", "Rispondi", "Indietro"), lens.card().controls().map { it.label })
+        assertEquals("Rispondi", lens.card().controls().single { it.selected }.label)
+        lens.navigate(-1, true)
+        assertEquals("Leggi", lens.card().controls().single { it.selected }.label)
+        assertEquals(Action.SPEAK, lens.select())
+        lens.show(Mode.REVIEW)
+        lens.transcribe("Hello")
+        repeat(4) {
+            val card = lens.card()
+            assertEquals(card.actions[card.focus], card.controls().single { it.selected }.label)
+            lens.navigate(1, true)
+        }
+        assertEquals(Action.SEND, lens.select())
+    }
 }

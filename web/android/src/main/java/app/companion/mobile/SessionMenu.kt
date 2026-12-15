@@ -101,10 +101,22 @@ internal class SessionMenu {
         rebuild()
     }
 
+    fun markRead(id: String, inList: Boolean) {
+        val selected = currentId
+        chats = chats.map { if (it.id == id) it.copy(unread = false) else it }
+        // Keep the open conversation bound to its ID until we return to the menu.
+        if (inList) rebuild(selected)
+    }
+
+    fun syncFavorites(saved: Set<String>) {
+        val id = currentId
+        favorites = saved
+        rebuild(id)
+    }
+
     fun toggleFavorite() {
         val id = currentId ?: return
-        favorites = if (id in favorites) favorites - id else favorites + id
-        rebuild(id)
+        syncFavorites(if (id in favorites) favorites - id else favorites + id)
     }
 
     fun move(step: Int) {
@@ -113,7 +125,7 @@ internal class SessionMenu {
 
     val buttons: List<String> get() = buildList {
         if (this@SessionMenu.size > 0) add("Apri")
-        if (currentId != null) add(if (currentId in favorites) "Togli" else "Salva")
+        if (currentId != null) add(if (currentId in favorites) "Rimuovi ★" else "Preferito ★")
         add(if (isHome) "Esci" else "Indietro")
     }
 
@@ -136,6 +148,6 @@ internal class SessionMenu {
         }
         return LensCard(domain?.let(::label) ?: checkNotNull(section).title,
             if (items.isEmpty()) "Nessuna sessione" else "", buttons, focus, items = items,
-            position = if (size == 0) "" else "${cursor + 1} / $size", section = section)
+            position = if (size == 0) "" else "${cursor + 1} / $size", section = section, sessionId = currentId)
     }
 }

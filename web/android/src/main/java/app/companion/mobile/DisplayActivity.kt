@@ -42,13 +42,32 @@ internal object Glasses {
                     stream.invocations.collect { action ->
                         if (action is LaunchApp) {
                             action.responseHandle.sendSuccess(null)
-                            if (!DisplayService.running) runCatching { start(app, null) }
+                            voiceLaunch(app)
                         }
                     }
                 } finally { stream.close() }
             }
         }
         return true
+    }
+
+    private var lastVoice: Long? = null
+
+    // The launcher intent and the DAT stream can report the same invocation.
+    fun voiceLaunch(context: Context): Boolean {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (lastVoice?.let { now - it < 1500 } == true) return true
+        return try {
+            context.startForegroundService(Intent(context, DisplayService::class.java).setAction("voice"))
+            lastVoice = now
+            true
+        } catch (_: IllegalStateException) {
+            status.value = "Apri Companion per avviare il display"
+            false
+        } catch (_: SecurityException) {
+            status.value = "Verifica le autorizzazioni per il display"
+            false
+        }
     }
 
     fun start(context: Context, id: String?) {
@@ -68,10 +87,9 @@ class RegistrationActivity : Activity() {
 
 class DisplayActivity : ComponentActivity() {
     companion object {
-        @JvmStatic fun handleLaunch(activity: Activity, intent: Intent) {
-            if (!activity.getSharedPreferences(Client.PREFS, 0).getBoolean("glasses", false)) return
-            if (Glasses.init(activity) && isVoiceInvocationsIntent(intent))
-                activity.startActivity(Intent(activity, DisplayActivity::class.java).putExtra("show", ""))
+        @JvmStatic fun handleLaunch(activity: Activity, intent: Intent): Boolean {
+            if (!activity.getSharedPreferences(Client.PREFS, 0).getBoolean("glasses", false)) return false
+            return Glasses.init(activity) && isVoiceInvocationsIntent(intent) && Glasses.voiceLaunch(activity)
         }
     }
 
@@ -117,6 +135,40 @@ class DisplayActivity : ComponentActivity() {
                 } else Glasses.status.value = "Telecomando disattivato"
             } catch (e: Exception) {
                 if (isActive) Glasses.status.value = "Verifica server e registrazione notifiche"
+            }
+        }
+    }
+
+    private fun manageFavorites() {
+        lifecycleScope.launch {
+            try {
+                val (origin, entries) = withContext(Dispatchers.IO) {
+                    val client = Client(this@DisplayActivity)
+                    client.origin to Client.sessions(org.json.JSONArray(client.request("sessions", null)), true)
+                }
+                val storage = getSharedPreferences("display-favorites", MODE_PRIVATE)
+                val saved = storage.getStringSet(origin, emptySet()).orEmpty()
+                val items = List(entries.length()) { entries.getJSONObject(it) }
+                val ids = items.map { it.getString("id") }
+                val names = items.map { item ->
+                    listOf(item.optString("domain"), item.getString("name")).filter { it.isNotBlank() }.joinToString(" · ")
+                }.toTypedArray()
+                val checked = BooleanArray(ids.size) { ids[it] in saved }
+                android.app.AlertDialog.Builder(this@DisplayActivity)
+                    .setTitle("Preferiti sugli occhiali")
+                    .setMultiChoiceItems(names, checked) { _, i, value -> checked[i] = value }
+                    .setPositiveButton("Salva") { _, _ ->
+                        val result = storage.getStringSet(origin, emptySet()).orEmpty().toMutableSet()
+                        ids.forEachIndexed { i, id ->
+                            if (checked[i] != (id in saved)) {
+                                if (checked[i]) result.add(id) else result.remove(id)
+                            }
+                        }
+                        storage.edit().putStringSet(origin, result).apply()
+                    }
+                    .setNegativeButton("Annulla", null).show()
+            } catch (_: Exception) {
+                if (isActive) Glasses.status.value = "Sessioni non disponibili. Verifica accesso e connessione."
             }
         }
     }
@@ -173,9 +225,15 @@ class DisplayActivity : ComponentActivity() {
         val info = label("Verifica registrazione…", 17f)
         val status = label("", 16f)
         val open = button("Collega Meta AI") { connect() }
+        button("Gestisci preferiti") { manageFavorites() }
+        box.addView(CheckBox(this).apply {
+            text = "Modalità rapida · dal prossimo avvio del display"
+            isChecked = prefs.getBoolean("fastDisplay", true)
+            setOnCheckedChangeListener { _, enabled -> prefs.edit().putBoolean("fastDisplay", enabled).apply() }
+        })
         val mic = button("Autorizza dettatura") { permission.launch(Permission.MICROPHONE) }
         val camera = button("Autorizza fotocamera") { permission.launch(Permission.CAMERA) }
-        label("Su e giù scorrono il testo. Destra e sinistra cambiano pagina. Un tocco apre le azioni. Controlla la bozza prima di inviarla.", 15f)
+        label("Negli elenchi scorri a destra per tornare indietro. Su una chat scorri a sinistra e conferma per cambiare i preferiti. In lettura scorri di lato per pagina, in verticale per riga. Pinch indice e poi destra torna alla lista.", 15f)
         val pair = button("Abbina icona in griglia") { launcher(true) }
         val revoke = button("Disattiva icona in griglia") { launcher(false) }
         val stop = button("Chiudi Display") { stopService(Intent(this, DisplayService::class.java)) }

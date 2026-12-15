@@ -140,4 +140,64 @@ class SessionMenuTest {
         menu.move(1)
         assertTrue(menu.card(0).items.single { it.selected }.saved)
     }
+
+    // Real glasses may consume Back. A right swipe must never exit from Home.
+    @Test fun rightReturnsOneLevelWithoutLosingTheCursor() {
+        val raw = JSONArray().put(session("a", "work")).put(session("b", "work"))
+        menu.load(Client.sessions(raw, true), labels, emptySet(), "b")
+        lens.read(JSONArray().put(JSONObject().put("role", "assistant").put("text", "Hello")))
+        lens.select()
+        assertEquals(Lens.Action.LIST, lens.navigate(1, true))
+        lens.show(Lens.Mode.LIST)
+        assertEquals("b", menu.currentId)
+        assertEquals(Lens.Action.NONE, lens.navigate(1, true))
+        assertEquals("Lavoro", lens.card().items.single().name)
+        assertEquals(Lens.Action.NONE, lens.navigate(1, true))
+        assertTrue(menu.isHome)
+        assertEquals(Lens.Action.NONE, lens.navigate(1, true))
+    }
+
+    // Favorite changes require confirmation and reconcile with phone edits.
+    @Test fun leftShowsStarAndRightCancels() {
+        val raw = JSONArray().put(session("a", "work"))
+        menu.load(Client.sessions(raw, true), labels, emptySet(), "a")
+        lens.show(Lens.Mode.LIST)
+        lens.navigate(-1, true)
+        assertEquals("Preferito ★", lens.card().actions[lens.focus])
+        lens.navigate(1, true)
+        assertEquals(Lens.Action.OPEN, lens.select())
+        lens.navigate(-1, true)
+        assertEquals(Lens.Action.FAVORITE, lens.select())
+        menu.toggleFavorite()
+        assertTrue(lens.card().items.single().saved)
+        menu.syncFavorites(emptySet())
+        assertFalse(lens.card().items.single().saved)
+    }
+
+    // Two page swipes in opposite directions keep the reading position in fast mode.
+    @Test fun fastReadingAndActions() {
+        val reader = Lens(compact = true)
+        reader.read(JSONArray().put(JSONObject().put("role", "assistant").put("text", "row\n".repeat(22))))
+        val start = reader.offset
+        reader.navigate(-1, true)
+        assertEquals(start + 8, reader.offset)
+        reader.navigate(1, true)
+        assertEquals(start, reader.offset)
+        reader.select()
+        reader.navigate(-1, true)
+        assertEquals(Lens.Action.SPEAK, reader.select())
+    }
+
+    // A read receipt must not redirect a reply to the next unread conversation.
+    @Test fun markReadDefersFilteringUntilBack() {
+        val raw = JSONArray().put(session("a", "work", true)).put(session("b", "work", true))
+        menu.load(Client.sessions(raw, true), labels, emptySet(), null)
+        menu.enter()
+        menu.markRead("a", false)
+        assertEquals("a", menu.currentId)
+        menu.syncFavorites(emptySet())
+        assertEquals("b", menu.currentId)
+        menu.markRead("b", true)
+        assertNull(menu.currentId)
+    }
 }
