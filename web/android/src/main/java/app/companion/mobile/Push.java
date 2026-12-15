@@ -113,8 +113,6 @@ public final class Push extends FirebaseMessagingService {
                     .setAction("display." + id).putExtra("show", id);
             PendingIntent glasses = PendingIntent.getForegroundService(context, 0, show, PendingIntent.FLAG_IMMUTABLE);
             builder.addAction(new Notification.Action.Builder(null, "Occhiali", glasses).build());
-            builder.extend(new Notification.WearableExtender().setContentAction(0));
-            if (prefs.getBoolean("tapGlasses", false)) builder.setContentIntent(glasses);
         }
         return builder.build();
     }
