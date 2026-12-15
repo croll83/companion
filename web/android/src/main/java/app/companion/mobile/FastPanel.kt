@@ -82,3 +82,38 @@ internal fun FlexBoxScope.fastPanel(card: LensCard, panel: DisplayPanel) {
         }
     }
 }
+
+// Give DAT whole paragraphs and native controls. Scrolling never sends a new frame.
+internal fun FlexBoxScope.readerPanel(card: LensCard, panel: DisplayPanel, click: (ReaderControl) -> Unit) {
+    flexBox(direction = Direction.ROW, alignment = Alignment.CENTER, crossAlignment = Alignment.CENTER,
+        gap = 12, padding = 12, background = FlexBoxBackground.CARD,
+        onClick = { click(ReaderControl.BACK) }) {
+        icon(IconName.CARET_LEFT)
+        image(bitmap = panel.marks[card.backend] ?: panel.marks.getValue("local"), sizePreset = ImageSize.ICON)
+        text(card.title.shortTitle(23), style = TextStyle.BODY)
+    }
+    flexBox(direction = Direction.COLUMN, gap = 16, padding = 12) {
+        card.body.lines().forEachIndexed { index, paragraph ->
+            if (paragraph.isBlank()) return@forEachIndexed
+            when (card.styles[index]) {
+                LineStyle.ANSWER, LineStyle.QUESTION -> text(paragraph, style = TextStyle.META, color = TextColor.SECONDARY)
+                LineStyle.CODE -> text(paragraph, style = TextStyle.META)
+                LineStyle.QUOTE -> text(paragraph, style = TextStyle.BODY, color = TextColor.SECONDARY)
+                null -> text(paragraph, style = if (index in card.headings) TextStyle.HEADING else TextStyle.BODY)
+            }
+        }
+    }
+    flexBox(direction = Direction.ROW, alignment = Alignment.CENTER, gap = 12, padding = 8) {
+        if (!card.history) {
+            button("Rispondi", style = ButtonStyle.PRIMARY, onClick = { click(ReaderControl.REPLY) })
+            button("Leggi", style = ButtonStyle.SECONDARY, onClick = { click(ReaderControl.SPEAK) })
+        }
+        button("Indietro", style = ButtonStyle.OUTLINE, onClick = { click(ReaderControl.BACK) })
+    }
+    if (card.hasHistory) flexBox(direction = Direction.ROW, alignment = Alignment.CENTER) {
+        button(if (card.history) "Ultimo messaggio" else "Messaggi precedenti",
+            style = ButtonStyle.OUTLINE, onClick = { click(ReaderControl.HISTORY) })
+    }
+}
+
+internal enum class ReaderControl { REPLY, SPEAK, BACK, HISTORY }

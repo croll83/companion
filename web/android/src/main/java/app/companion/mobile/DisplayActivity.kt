@@ -226,14 +226,25 @@ class DisplayActivity : ComponentActivity() {
         val status = label("", 16f)
         val open = button("Collega Meta AI") { connect() }
         button("Gestisci preferiti") { manageFavorites() }
+        val stock = CheckBox(this).apply {
+            text = "Scorrimento nativo Meta"
+            isChecked = prefs.getBoolean("stockReader", true)
+            isEnabled = prefs.getBoolean("fastDisplay", true)
+            setOnCheckedChangeListener { _, enabled -> prefs.edit().putBoolean("stockReader", enabled).apply() }
+        }
         box.addView(CheckBox(this).apply {
-            text = "Modalità rapida · dal prossimo avvio del display"
-            isChecked = prefs.getBoolean("fastDisplay", true)
-            setOnCheckedChangeListener { _, enabled -> prefs.edit().putBoolean("fastDisplay", enabled).apply() }
+            text = "Modalità rapida"
+            isChecked = stock.isEnabled
+            setOnCheckedChangeListener { _, enabled ->
+                stock.isEnabled = enabled
+                prefs.edit().putBoolean("fastDisplay", enabled).apply()
+            }
         })
+        box.addView(stock)
+        label("Le modifiche valgono dal prossimo avvio del display.", 15f)
         val mic = button("Autorizza dettatura") { permission.launch(Permission.MICROPHONE) }
         val camera = button("Autorizza fotocamera") { permission.launch(Permission.CAMERA) }
-        label("Negli elenchi scorri a destra per tornare indietro. Su una chat scorri a sinistra e conferma per cambiare i preferiti. In lettura scorri di lato per pagina, in verticale per riga. Pinch indice e poi destra torna alla lista.", 15f)
+        label("Negli elenchi scorri a destra per tornare indietro. Su una chat scorri a sinistra e conferma per cambiare i preferiti. Con lo scorrimento nativo scorri in verticale e seleziona il titolo per tornare alla lista. Le azioni sono in fondo. Con la lettura a pagine usa il pinch indice e poi destra per tornare.", 15f)
         val pair = button("Abbina icona in griglia") { launcher(true) }
         val revoke = button("Disattiva icona in griglia") { launcher(false) }
         val stop = button("Chiudi Display") { stopService(Intent(this, DisplayService::class.java)) }

@@ -194,4 +194,41 @@ class LensTest {
         }
         assertEquals(Action.SEND, lens.select())
     }
+
+    // Native scrolling must receive every paragraph, even across a former page boundary.
+    @Test fun nativeReaderNeverMeasuresOrPaginatesTheAnswer() {
+        val stock = Lens(compact = true, stock = true) { _, _, _ -> error("Phone measured the answer") }
+        val text = "A paragraph with accented letters è and an emoji ✅. ".repeat(20).trim()
+        val answer = "## Heading\n$text\n" + (1..15).joinToString("\n") { "Paragraph $it" }
+        stock.read(JSONArray().put(JSONObject().put("role", "assistant").put("text", answer)))
+        val card = stock.card()
+        assertTrue(card.nativeReading)
+        assertFalse(card.hasHistory)
+        assertEquals(17, card.body.lines().size)
+        assertTrue(0 in card.headings)
+        assertEquals(text, card.body.lines()[1])
+        assertTrue(card.body.endsWith("Paragraph 15"))
+        assertEquals(answer, stock.reply)
+    }
+
+    // Reading context must not change the TTS target or leave history active in a new chat.
+    @Test fun nativeReaderOpensLatestAndKeepsContext() {
+        val stock = Lens(compact = true, stock = true)
+        val chat = JSONArray()
+        listOf("First", "Answer", "Second", "Latest").forEachIndexed { index, text ->
+            chat.put(JSONObject().put("role", if (index % 2 == 0) "user" else "assistant").put("text", text))
+        }
+        stock.read(chat)
+        assertEquals("Latest", stock.card().body)
+        assertTrue(stock.card().hasHistory)
+        stock.toggleHistory()
+        assertEquals("Tu\nFirst\nCompanion\nAnswer\nTu\nSecond", stock.card().body)
+        assertEquals("Latest", stock.reply)
+        stock.toggleHistory()
+        assertEquals("Latest", stock.card().body)
+        stock.toggleHistory()
+        stock.read(JSONArray())
+        assertFalse(stock.card().history)
+        assertEquals("Nessun messaggio", stock.card().body)
+    }
 }

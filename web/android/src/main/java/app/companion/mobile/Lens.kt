@@ -9,11 +9,12 @@ internal data class LensCard(val title: String, val body: String, val actions: L
     val shortcuts: List<SessionMenu.Shortcut> = emptyList(), val selection: Int = 0,
     val section: SessionMenu.Section? = null, val backend: String? = null,
     val sessionId: String? = null,
+    val nativeReading: Boolean = false, val history: Boolean = false, val hasHistory: Boolean = false,
     val styles: Map<Int, LineStyle> = emptyMap(), val mode: Lens.Mode = Lens.Mode.LIST)
 
 internal enum class LineStyle { QUESTION, ANSWER, QUOTE, CODE }
 
-internal class Lens(private val compact: Boolean = false, private val fit: ((String, Int, Boolean) -> Int)? = null) {
+internal class Lens(private val compact: Boolean = false, private val stock: Boolean = false, private val fit: ((String, Int, Boolean) -> Int)? = null) {
     enum class Mode { LIST, READ, DICTATE, REVIEW, MEDIA, WAIT, ERROR }
     enum class Action { NONE, OPEN, CLOSE, LIST, FAVORITE, SPEAK, DICTATE, CONTINUE, REVIEW, SEND, PHOTO, LIBRARY, VIDEO, REMOVE }
     var mode = Mode.WAIT
@@ -24,6 +25,8 @@ internal class Lens(private val compact: Boolean = false, private val fit: ((Str
     var draft = ""
     var media = ""
     var notice = ""
+    private var lastMessage = 0
+    private var history = false
     private var transcript = listOf<String>()
     private val styles = mutableMapOf<Int, LineStyle>()
     private val headings = mutableSetOf<Int>()
@@ -51,6 +54,8 @@ internal class Lens(private val compact: Boolean = false, private val fit: ((Str
         draft = ""
         media = ""
         reply = ""
+        history = false
+        lastMessage = 0
         val rows = mutableListOf<String>()
         headings.clear()
         styles.clear()
@@ -62,6 +67,7 @@ internal class Lens(private val compact: Boolean = false, private val fit: ((Str
                 reply = text
                 offset = rows.size
             } else reply = ""
+            lastMessage = rows.size
             styles[rows.size] = if (agent) LineStyle.ANSWER else LineStyle.QUESTION
             headings.add(rows.size)
             rows.add(if (agent) "Companion" else "Tu")
@@ -78,7 +84,7 @@ internal class Lens(private val compact: Boolean = false, private val fit: ((Str
                 val content = if (code) raw else line.removePrefix("> ").replace(titleMarker, "")
                     .replace(bullet, "• ").replace(link, "$1")
                     .replace("• [x] ", "✓ ").replace("• [ ] ", "○ ").replace(strong, "$1").replace(inlineCode, "$1")
-                for (part in wrap(content, heading = heading, fit = fit)) {
+                for (part in if (stock) listOf(content) else wrap(content, heading = heading, fit = fit)) {
                     if (heading) headings.add(rows.size)
                     if (code || quote) styles[rows.size] = if (code) LineStyle.CODE else LineStyle.QUOTE
                     rows.add(part)
@@ -165,6 +171,10 @@ internal class Lens(private val compact: Boolean = false, private val fit: ((Str
         offset = (lines.size - pageSize).coerceAtLeast(0)
     }
 
+    fun toggleHistory() {
+        if (stock && mode == Mode.READ && lastMessage > 0) history = !history
+    }
+
     fun card(): LensCard {
         val title = when (mode) {
             Mode.LIST -> return menu.card(focus)
@@ -174,10 +184,22 @@ internal class Lens(private val compact: Boolean = false, private val fit: ((Str
         }
         if (mode == Mode.READ) {
             val header = notice.ifEmpty { title.ifBlank { "Chat" } }
-            val visible = transcript.subList(offset, minOf(transcript.size, offset + if (focus < 0) pageSize else minOf(8, pageSize - 1)))
+            val start = when {
+                !stock -> offset
+                history -> 0
+                reply.isNotEmpty() -> lastMessage + 1
+                else -> lastMessage
+            }
+            val end = when {
+                !stock -> minOf(transcript.size, offset + if (focus < 0) pageSize else 8)
+                history -> lastMessage
+                else -> transcript.size
+            }
+            val visible = transcript.subList(start.coerceAtMost(end), end)
             return LensCard(header, visible.joinToString("\n"), if (focus < 0) emptyList() else buttons, focus, backend = menu.backend, mode = mode, sessionId = menu.currentId,
-                styles = visible.indices.mapNotNull { i -> styles[offset + i]?.let { i to it } }.toMap(),
-                headings = visible.indices.filterTo(mutableSetOf()) { offset + it in headings })
+                nativeReading = stock, history = history, hasHistory = lastMessage > 0,
+                styles = visible.indices.mapNotNull { i -> styles[start + i]?.let { i to it } }.toMap(),
+                headings = visible.indices.filterTo(mutableSetOf()) { start + it in headings })
         }
         val text = when (mode) {
             Mode.ERROR, Mode.WAIT -> notice
