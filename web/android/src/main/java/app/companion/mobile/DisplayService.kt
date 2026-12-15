@@ -2,8 +2,6 @@ package app.companion.mobile
 
 import android.app.*
 import android.content.Intent
-import android.graphics.Paint
-import android.graphics.Typeface
 import android.os.*
 import android.speech.tts.TextToSpeech
 import com.meta.wearable.dat.core.Wearables
@@ -38,14 +36,8 @@ class DisplayService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var session: DeviceSession? = null
     private var display: Display? = null
-    // Approximate DAT text metrics with Android fonts. Leave room for device font differences.
-    private val bodyPaint = Paint(Paint.SUBPIXEL_TEXT_FLAG).apply { textSize = 100f }
-    private val titlePaint = Paint(bodyPaint).apply { typeface = Typeface.DEFAULT_BOLD }
-    private val lens = Lens { line, start, heading ->
-        val paint = if (heading) titlePaint else bodyPaint
-        val em = if (heading) 13.5f else 18.5f
-        paint.breakText(line, start, minOf(line.length, start + 128), true, em * paint.textSize, null)
-    }
+    private val lens = Lens { line, start, heading -> DisplayPanel.measureLine(line, start, heading) }
+    private val panel by lazy { DisplayPanel(resources) }
     private val favorites by lazy { getSharedPreferences("display-favorites", MODE_PRIVATE) }
     private var media: Media? = null
     private var lastSelect = 0L
@@ -130,21 +122,14 @@ class DisplayService : Service() {
         }
         scope.launch {
             cards.filterNotNull().collect { card ->
+                val frame = withContext(Dispatchers.Default) { panel.frame(card) }
                 // Some transports acknowledge a frame before the SDK starts waiting.
                 // Retry a visual update once, never a user action or message.
                 for (attempt in 0..1) {
                     if (cards.value !== card) break
                     val result = d.sendContent {
-                        flexBox(direction = Direction.COLUMN, gap = 8, paddingStart = 12, paddingEnd = 16) {
-                            renderPanel(card)
-                            buttonGroup {
-                                card.actions.forEachIndexed { index, label ->
-                                    val tap = { scope.launch { if (cards.value === card) select(index) }; Unit }
-                                    if (index == card.focus.coerceAtLeast(0))
-                                        button(label, style = ButtonStyle.PRIMARY, onClick = tap, actionRole = ActionRole.PRIMARY)
-                                    else button(label, style = ButtonStyle.SECONDARY, onClick = tap)
-                                }
-                            }
+                        flexBox(direction = Direction.COLUMN) {
+                            image(bitmap = frame, sizePreset = ImageSize.FILL, cornerRadius = CornerRadius.NONE)
                         }
                     }
                     if (result.isSuccess) {
@@ -180,14 +165,15 @@ class DisplayService : Service() {
         timeout = scope.launch { delay(180000); finish("Sessione inattiva") }
     }
 
-    private fun select(index: Int = lens.focus) {
-        // DAT can deliver both the semantic Select and the button callback for one pinch.
+    private fun select() {
+        // Ignore repeated pinch events and never confirm a stale selection.
         val now = SystemClock.elapsedRealtime()
         if (now - lastSelect < 450) return
         lastSelect = now
         // An input arriving while the confirmation card is still in transit cannot send.
-        if (displayed !== cards.value && (lens.mode == Mode.LIST || lens.mode == Mode.REVIEW)) return
-        perform(lens.select(index))
+        val openingActions = lens.mode == Mode.READ && lens.focus < 0
+        if (displayed !== cards.value && lens.mode != Mode.DICTATE && !openingActions) return
+        perform(lens.select())
     }
 
     private fun perform(action: Action) {

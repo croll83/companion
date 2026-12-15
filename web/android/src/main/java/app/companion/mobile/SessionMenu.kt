@@ -2,116 +2,140 @@ package app.companion.mobile
 
 import org.json.JSONArray
 
-/** Shortcuts at the top level, complete lists inside domains. Identity never depends on a row number. */
+/** Home opens one collection. A domain is the only collection with another level. */
 internal class SessionMenu {
     enum class Section(val title: String) {
-        UNREAD("Da leggere"), SAVED("Preferiti"), DOMAINS("Domini"), CHATS("Sessioni")
+        UNREAD("Da leggere"), SAVED("Preferiti"), DOMAINS("Domini")
     }
-    data class Item(val section: Section, val count: Int, val name: String, val detail: String,
-                    val selected: Boolean, val unread: Boolean, val saved: Boolean, val busy: Boolean)
-
-    private data class Chat(val id: String, val name: String, val domain: String, val unread: Boolean, val busy: Boolean, val backend: String)
-    private data class Row(val domain: String, val chat: Chat? = null)
+    data class Shortcut(val section: Section, val count: Int)
+    data class Item(val name: String, val detail: String, val backend: String?,
+                    val selected: Boolean, val unread: Boolean, val saved: Boolean)
+    private data class Chat(val id: String, val name: String, val domain: String,
+                            val unread: Boolean, val busy: Boolean, val backend: String)
 
     private var chats = emptyList<Chat>()
     private var labels = emptyMap<String, String>()
-    private var rows = emptyList<Row>()
+    private var domains = emptyList<String>()
+    private var rows = emptyList<Chat>()
+    private var section: Section? = null
     private var domain: String? = null
     private var cursor = 0
     var favorites = emptySet<String>()
         private set
+    val isHome get() = section == null
     val inDomain get() = domain != null
+    private val domainList get() = section == Section.DOMAINS && domain == null
     private val current get() = rows.getOrNull(cursor)
-    val currentId get() = current?.chat?.id
-    val currentName get() = current?.chat?.name.orEmpty()
+    val currentId get() = current?.id
+    val currentName get() = current?.name.orEmpty()
+    val backend get() = current?.backend
+    private val size get() = when {
+        isHome -> Section.entries.size
+        domainList -> domains.size
+        else -> rows.size
+    }
 
     private fun label(slug: String) = labels[slug]?.takeIf { it.isNotBlank() }
         ?: slug.ifBlank { "Senza dominio" }
 
-    fun load(entries: JSONArray, domains: JSONArray, saved: Set<String>, target: String?): Boolean {
-        val old = current
-        labels = (0 until domains.length()).associate {
-            val item = domains.getJSONObject(it)
+    fun load(entries: JSONArray, names: JSONArray, saved: Set<String>, target: String?): Boolean {
+        val old = currentId
+        val oldDomain = if (domainList) domains.getOrNull(cursor) else domain
+        labels = (0 until names.length()).associate {
+            val item = names.getJSONObject(it)
             item.optString("slug") to item.optString("name")
         }
         chats = (0 until entries.length()).map {
             val item = entries.getJSONObject(it)
-            Chat(item.getString("id"), item.getString("name"), item.optString("domain"), item.optBoolean("unread"),
-                item.optBoolean("busy"), when (item.optString("backend")) {
-                    "codex" -> "Codex"
-                    "claude" -> "Claude"
-                    else -> "Companion"
-                })
+            Chat(item.getString("id"), item.getString("name"), item.optString("domain"),
+                item.optBoolean("unread"), item.optBoolean("busy"), item.optString("backend"))
         }
+        domains = chats.map { it.domain }.distinct().sortedBy { label(it).lowercase() }
         favorites = saved
         val match = chats.firstOrNull { it.id == target }
-        if (match != null) domain = match.domain
-        if (chats.none { it.domain == domain }) domain = null
-        rebuild(match?.id ?: old?.chat?.id, old?.domain)
+        if (match != null) {
+            section = Section.DOMAINS
+            domain = match.domain
+        } else if (domain !in domains) domain = null
+        if (domainList) cursor = domains.indexOf(oldDomain).coerceAtLeast(0)
+        rebuild(match?.id ?: old)
+        if (chats.isEmpty()) home()
+        else if (isHome && old == null && cursor == 0 && chats.none { it.unread }) {
+            cursor = if (chats.any { it.id in favorites }) Section.SAVED.ordinal else Section.DOMAINS.ordinal
+        }
         return match != null
     }
 
-    private fun rebuild(id: String?, preferredDomain: String?) {
-        rows = if (domain == null) {
-            val shortcuts = chats.filter { it.unread || it.id in favorites }.map { Row(it.domain, it) }
-            shortcuts + chats.map { it.domain }.distinct().sortedBy { label(it).lowercase() }.map { Row(it) }
-        } else chats.filter { it.domain == domain }.map { Row(it.domain, it) }
-        val index = if (id == null) -1 else rows.indexOfFirst { it.chat?.id == id }
-        cursor = if (index >= 0) index else rows.indexOfFirst {
-            it.chat == null && it.domain == preferredDomain
-        }.coerceAtLeast(0)
+    private fun rebuild(id: String? = null) {
+        rows = when (section) {
+            Section.UNREAD -> chats.filter { it.unread }
+            Section.SAVED -> chats.filter { it.id in favorites }
+            Section.DOMAINS -> chats.filter { it.domain == domain }
+            null -> emptyList()
+        }
+        val index = rows.indexOfFirst { it.id == id }
+        cursor = if (index >= 0) index else cursor.coerceIn(0, (size - 1).coerceAtLeast(0))
     }
 
-    fun enterDomain() {
-        domain = current?.domain ?: return
-        rebuild(null, null)
+    fun enter() {
+        when {
+            isHome -> section = Section.entries[cursor]
+            domainList -> domain = domains.getOrNull(cursor) ?: return
+            else -> return
+        }
+        cursor = 0
+        rebuild()
     }
 
     fun home() {
-        val previous = domain
+        cursor = section?.ordinal ?: cursor
         domain = null
-        rebuild(null, previous)
+        section = null
+        rebuild()
+    }
+
+    fun back() {
+        if (!inDomain) return home()
+        cursor = domains.indexOf(domain).coerceAtLeast(0)
+        domain = null
+        rebuild()
     }
 
     fun toggleFavorite() {
         val id = currentId ?: return
         favorites = if (id in favorites) favorites - id else favorites + id
-        rebuild(id, current?.domain)
+        rebuild(id)
     }
 
     fun move(step: Int) {
-        cursor = (cursor + step).coerceIn(0, rows.lastIndex.coerceAtLeast(0))
+        cursor = (cursor + step).coerceIn(0, (size - 1).coerceAtLeast(0))
     }
 
     val buttons: List<String> get() = buildList {
-        if (current != null) add("Apri")
-        if (currentId != null) add(if (currentId in favorites) "★ Togli" else "☆ Salva")
-        add(if (inDomain) "Home" else "Esci")
-    }
-
-    private fun section(row: Row) = when {
-        inDomain -> Section.CHATS
-        row.chat == null -> Section.DOMAINS
-        row.chat.unread -> Section.UNREAD
-        else -> Section.SAVED
+        if (this@SessionMenu.size > 0) add("Apri")
+        if (currentId != null) add(if (currentId in favorites) "Togli" else "Salva")
+        add(if (isHome) "Esci" else "Indietro")
     }
 
     fun card(focus: Int): LensCard {
-        val start = (cursor - 1).coerceIn(0, (rows.size - 4).coerceAtLeast(0))
-        val counts = rows.groupingBy(::section).eachCount()
-        val items = (start until minOf(start + 4, rows.size)).map { i ->
-            val row = rows[i]
-            val chat = row.chat
-            val group = section(row)
-            val detail = if (chat == null) {
-                val total = chats.count { it.domain == row.domain }
-                "$total chat"
-            } else listOfNotNull(chat.backend, if (chat.busy) "In corso" else null,
-                if (!inDomain) label(row.domain) else null).joinToString(" · ")
-            Item(group, counts.getValue(group), chat?.name ?: label(row.domain), detail,
-                i == cursor, chat?.unread == true, chat?.id in favorites, chat?.busy == true)
+        if (isHome) return LensCard("Companion", "", buttons, focus, shortcuts = listOf(
+            Shortcut(Section.UNREAD, chats.count { it.unread }),
+            Shortcut(Section.SAVED, chats.count { it.id in favorites }),
+            Shortcut(Section.DOMAINS, domains.size)
+        ), selection = cursor)
+        val items = (maxOf(cursor - 1, 0) until minOf(cursor + 2, size)).map { i ->
+            if (domainList) {
+                val slug = domains[i]
+                val members = chats.filter { it.domain == slug }
+                Item(label(slug), "${members.size} chat", null, i == cursor, members.any { it.unread }, false)
+            } else {
+                val chat = rows[i]
+                val detail = label(chat.domain) + if (chat.busy) " · In corso" else if (chat.unread) " · Da leggere" else ""
+                Item(chat.name, detail, chat.backend, i == cursor, chat.unread, chat.id in favorites)
+            }
         }
-        return LensCard(domain?.let(::label) ?: "Companion", if (items.isEmpty()) "Nessuna sessione" else "",
-            buttons, focus, items = items, position = if (items.isEmpty()) "" else "${cursor + 1} / ${rows.size}")
+        return LensCard(domain?.let(::label) ?: checkNotNull(section).title,
+            if (items.isEmpty()) "Nessuna sessione" else "", buttons, focus, items = items,
+            position = if (size == 0) "" else "${cursor + 1} / $size", section = section)
     }
 }
