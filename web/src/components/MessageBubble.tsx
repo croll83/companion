@@ -1,3 +1,4 @@
+import { BackendIcon } from "./BackendIcon.js";
 import { createContext, useContext, useEffect, useRef, useState, useMemo, type ComponentProps } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -281,7 +282,7 @@ function AssistantMessage({ message }: { message: ChatMessage }) {
     const isThinkingPhase = message.isStreaming && message.streamingPhase === "thinking";
     return (
       <div className="flex items-start gap-3">
-        <AssistantAvatar />
+        <BackendIcon size="avatar" busy={message.isStreaming} />
         <div className="flex-1 min-w-0" data-quote-source="">
           {isThinkingPhase ? (
             <ThinkingBlock text={message.content} />
@@ -296,7 +297,7 @@ function AssistantMessage({ message }: { message: ChatMessage }) {
 
   return (
     <div className="flex items-start gap-3">
-      <AssistantAvatar />
+      <BackendIcon size="avatar" busy={message.isStreaming} />
       {/* data-quote-source: a selection in here offers "Quote" (QuoteSelectionButton). */}
       <div className="flex-1 min-w-0 space-y-3" data-quote-source="">
         {grouped.map((group, i) => {
@@ -334,18 +335,6 @@ function MessageActions({ text, message }: { text: string; message: ChatMessage 
         className="opacity-100 sm:opacity-60 sm:hover:opacity-100"
       />
       <MessageTime message={message} className="ml-auto" />
-    </div>
-  );
-}
-
-function AssistantAvatar() {
-  return (
-    <div className="w-6 h-6 rounded-full avatar-ring flex items-center justify-center shrink-0 mt-0.5">
-      <div className="avatar-inner w-full h-full rounded-full flex items-center justify-center">
-        <svg viewBox="0 0 16 16" fill="currentColor" className="w-3 h-3 text-cc-primary">
-          <path d="M8 2L10.5 6.5L15 8L10.5 9.5L8 14L5.5 9.5L1 8L5.5 6.5L8 2Z" />
-        </svg>
-      </div>
     </div>
   );
 }

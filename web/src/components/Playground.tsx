@@ -1,3 +1,4 @@
+import { BackendIcon, FeedBackend } from "./BackendIcon.js";
 import { useState, useEffect, useMemo } from "react";
 import { PermissionBanner } from "./PermissionBanner.js";
 import { MessageBubble } from "./MessageBubble.js";
@@ -2553,22 +2554,22 @@ export function Playground() {
           description="Live typing animation shown while the assistant is generating"
         >
           <div className="space-y-4 max-w-3xl">
+            <Card label="Session logos and live replies">
+              <div className="flex flex-wrap gap-6" data-testid="backend-icons">
+                {(["claude", "codex", "local"] as const).map((backend) => (
+                  <FeedBackend key={backend} value={backend}>
+                    <div className="flex items-center gap-2">
+                      <BackendIcon />
+                      <span>{backend === "local" ? "vLLM" : backend === "codex" ? "Codex" : "Claude Code"}</span>
+                      <BackendIcon busy size="avatar" />
+                    </div>
+                  </FeedBackend>
+                ))}
+              </div>
+            </Card>
             <Card label="Streaming with cursor">
               <div className="flex items-start gap-3">
-                <div className="w-6 h-6 rounded-full bg-cc-primary/10 flex items-center justify-center shrink-0 mt-0.5">
-                  <svg
-                    viewBox="0 0 16 16"
-                    fill="none"
-                    className="w-3.5 h-3.5 text-cc-primary"
-                  >
-                    <path
-                      d="M8 1v14M1 8h14"
-                      stroke="currentColor"
-                      strokeWidth="1.5"
-                      strokeLinecap="round"
-                    />
-                  </svg>
-                </div>
+                <BackendIcon busy size="avatar" />
                 <div className="flex-1 min-w-0">
                   <pre className="font-serif-assistant text-[15px] text-cc-fg whitespace-pre-wrap break-words leading-relaxed">
                     I'll start by creating the JWT utility module with sign and
@@ -2581,7 +2582,7 @@ export function Playground() {
             </Card>
             <Card label="Generation stats bar">
               <div className="flex items-center gap-1.5 text-[11px] text-cc-muted font-mono-code pl-9">
-                <span className="inline-block w-1.5 h-1.5 rounded-full bg-cc-primary animate-pulse" />
+                <BackendIcon busy size="status" />
                 <span>Generating...</span>
                 <span className="text-cc-muted/60">(</span>
                 <span>12s</span>

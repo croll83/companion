@@ -1,3 +1,4 @@
+import { BackendIcon } from "./BackendIcon.js";
 import { useState, useEffect, useCallback, useRef, type RefObject } from "react";
 import type { SessionItem as SessionItemType } from "../utils/project-grouping.js";
 import { LocalBadge } from "./LocalBadge.js";
@@ -89,21 +90,6 @@ function StatusDot({ status }: { status: DerivedStatus }) {
     case "exited":
       return <span className="w-2 h-2 rounded-full border border-cc-muted/25 shrink-0" aria-hidden="true" title={label} />;
   }
-}
-
-function BackendBadge({ type }: { type: "claude" | "codex" }) {
-  if (type === "codex") {
-    return (
-      <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-500 leading-none">
-        CX
-      </span>
-    );
-  }
-  return (
-    <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-cc-success/15 text-cc-success leading-none">
-      CC
-    </span>
-  );
 }
 
 export function SessionItem({
@@ -280,10 +266,10 @@ export function SessionItem({
           </div>
         )}
 
-        {/* Badges: backend type (LO = Claude Code on a local provider) */}
+        {/* Backend logo with provider details for local sessions */}
         {!isEditing && (
           <span className="flex items-center gap-1 shrink-0">
-            {s.local ? <LocalBadge local={s.local} compact /> : <BackendBadge type={s.backendType} />}
+            {s.local ? <LocalBadge local={s.local} compact /> : <BackendIcon backend={s.backendType} />}
           </span>
         )}
       </button>

@@ -1,0 +1,7 @@
+Anthropic and Codex
+https://github.com/lobehub/lobe-icons/tree/master/packages/static-svg/icons
+See LICENSE-lobe-icons.txt.
+
+vLLM compact mark
+https://github.com/vllm-project/media-kit
+Original colored paths with transparent margins trimmed.

@@ -283,13 +283,32 @@
   box-shadow: 0 4px 12px rgba(0,0,0,0.06);
 }
 
-/* Avatar gradient ring */
-.avatar-ring {
-  background: conic-gradient(from 180deg, var(--color-cc-primary), #e8a87c, var(--color-cc-primary));
-  padding: 1.5px;
+/* Follow the app's theme even when it differs from the OS theme. */
+[data-backend-icon="claude"] { color: #b74928; }
+[data-backend-icon="codex"] { color: #0369a1; }
+[data-backend-icon="local"] { color: #7c3aed; }
+.dark [data-backend-icon="claude"] { color: #f39a75; }
+.dark [data-backend-icon="codex"] { color: #4fc4ff; }
+.dark [data-backend-icon="local"] { color: #c4a4ff; }
+
+/* Stagger the spokes so the response glyph opens and closes without a JS timer. */
+@media (prefers-reduced-motion: no-preference) {
+  .reply-burst {
+    animation: reply-turn 1.8s linear infinite;
+  }
+  .reply-burst path {
+    stroke-dasharray: 7 10;
+    animation: reply-ray 1.2s ease-in-out infinite;
+  }
+  .reply-burst path:nth-child(3n + 1) { animation-delay: -0.4s; }
+  .reply-burst path:nth-child(3n + 2) { animation-delay: -0.8s; }
 }
-.avatar-ring > .avatar-inner {
-  background: var(--color-cc-bg);
+@keyframes reply-turn {
+  to { transform: rotate(90deg); }
+}
+@keyframes reply-ray {
+  0%, 100% { stroke-dashoffset: 0; opacity: 1; }
+  50% { stroke-dashoffset: 4.5; opacity: 0.55; }
 }
 
 /* User bubble subtle gradient */

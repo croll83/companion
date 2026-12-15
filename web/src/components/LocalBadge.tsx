@@ -1,27 +1,12 @@
+import { BackendIcon } from "./BackendIcon.js";
 import type { SdkSessionInfo } from "../types.js";
 import { localSessionLabel } from "../utils/local-session.js";
 
-/**
- * "Local · <provider>/<model>" on a session that runs on a local provider
- * (Claude Code pointed at a Companion LLM proxy) instead of the Anthropic
- * account. `compact` is the sidebar's two-letter pill (like CC / CX), with
- * the full label as its accessible name and tooltip.
- */
+/** The sidebar keeps the full local provider and model name on the compact icon. */
 export function LocalBadge({ local, compact = false }: { local: NonNullable<SdkSessionInfo["local"]>; compact?: boolean }) {
   const label = localSessionLabel(local);
   const title = local.missing ? `${label} (provider deleted: the session cannot start again)` : label;
-  if (compact) {
-    return (
-      <span
-        role="img"
-        aria-label={title}
-        title={title}
-        className="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-600 dark:text-violet-300 leading-none"
-      >
-        LO
-      </span>
-    );
-  }
+  if (compact) return <BackendIcon backend="local" title={title} />;
   return (
     <span
       title={title}
