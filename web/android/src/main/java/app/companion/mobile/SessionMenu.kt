@@ -4,7 +4,13 @@ import org.json.JSONArray
 
 /** Shortcuts at the top level, complete lists inside domains. Identity never depends on a row number. */
 internal class SessionMenu {
-    private data class Chat(val id: String, val name: String, val domain: String, val unread: Boolean)
+    enum class Section(val title: String) {
+        UNREAD("Da leggere"), SAVED("Preferiti"), DOMAINS("Domini"), CHATS("Sessioni")
+    }
+    data class Item(val section: Section, val count: Int, val name: String, val detail: String,
+                    val selected: Boolean, val unread: Boolean, val saved: Boolean, val busy: Boolean)
+
+    private data class Chat(val id: String, val name: String, val domain: String, val unread: Boolean, val busy: Boolean, val backend: String)
     private data class Row(val domain: String, val chat: Chat? = null)
 
     private var chats = emptyList<Chat>()
@@ -30,7 +36,12 @@ internal class SessionMenu {
         }
         chats = (0 until entries.length()).map {
             val item = entries.getJSONObject(it)
-            Chat(item.getString("id"), item.getString("name"), item.optString("domain"), item.optBoolean("unread"))
+            Chat(item.getString("id"), item.getString("name"), item.optString("domain"), item.optBoolean("unread"),
+                item.optBoolean("busy"), when (item.optString("backend")) {
+                    "codex" -> "Codex"
+                    "claude" -> "Claude"
+                    else -> "Companion"
+                })
         }
         favorites = saved
         val match = chats.firstOrNull { it.id == target }
@@ -78,21 +89,29 @@ internal class SessionMenu {
         add(if (inDomain) "Home" else "Esci")
     }
 
+    private fun section(row: Row) = when {
+        inDomain -> Section.CHATS
+        row.chat == null -> Section.DOMAINS
+        row.chat.unread -> Section.UNREAD
+        else -> Section.SAVED
+    }
+
     fun card(focus: Int): LensCard {
-        val title = if (inDomain) label(domain!!).take(20) + " · " + rows.size
-            else "Home · " + when {
-                current?.chat?.unread == true -> "Da leggere"
-                currentId != null -> "Preferiti"
-                else -> "Domini"
-            }
-        val start = (cursor - 1).coerceIn(0, (rows.size - 5).coerceAtLeast(0))
-        val body = rows.indices.drop(start).take(5).joinToString("\n") { i ->
+        val start = (cursor - 1).coerceIn(0, (rows.size - 4).coerceAtLeast(0))
+        val counts = rows.groupingBy(::section).eachCount()
+        val items = (start until minOf(start + 4, rows.size)).map { i ->
             val row = rows[i]
             val chat = row.chat
-            val prefix = if (i == cursor) "› " else "  "
-            if (chat == null) prefix + "▸ " + label(row.domain).take(23) + " (" + chats.count { it.domain == row.domain } + ")"
-            else prefix + (if (chat.unread) "● " else "") + (if (chat.id in favorites) "★ " else "") + chat.name.take(27)
+            val group = section(row)
+            val detail = if (chat == null) {
+                val total = chats.count { it.domain == row.domain }
+                "$total chat"
+            } else listOfNotNull(chat.backend, if (chat.busy) "In corso" else null,
+                if (!inDomain) label(row.domain) else null).joinToString(" · ")
+            Item(group, counts.getValue(group), chat?.name ?: label(row.domain), detail,
+                i == cursor, chat?.unread == true, chat?.id in favorites, chat?.busy == true)
         }
-        return LensCard(title, body.ifEmpty { "Nessuna sessione" }, buttons, focus)
+        return LensCard(domain?.let(::label) ?: "Companion", if (items.isEmpty()) "Nessuna sessione" else "",
+            buttons, focus, items = items, position = if (items.isEmpty()) "" else "${cursor + 1} / ${rows.size}")
     }
 }
