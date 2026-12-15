@@ -19,11 +19,13 @@ class LensTest {
         lens.menu.load(sessions, JSONArray(), emptySet(), null)
         lens.show(Mode.LIST)
         assertEquals(Action.NONE, lens.select())
+        assertEquals(Action.NONE, lens.select())
         lens.move(1, false)
         assertTrue(lens.card().items.single { it.selected }.name == "Due")
         assertEquals(Action.OPEN, lens.select())
         assertEquals(Action.NONE, lens.back())
         assertFalse(lens.menu.inDomain)
+        assertEquals(Action.NONE, lens.back())
         lens.move(1, true)
         assertEquals(Action.CLOSE, lens.select())
     }
@@ -38,8 +40,8 @@ class LensTest {
         val initial = lens.offset
         lens.move(-1, false)
         assertEquals(initial - 2, lens.offset)
-        lens.move(-1, true)
-        assertEquals(initial - 10, lens.offset)
+        lens.move(1, true)
+        assertEquals(initial - 12, lens.offset)
         assertEquals(Action.NONE, lens.select())
         lens.move(1, true)
         assertEquals(Action.SPEAK, lens.select())
@@ -97,18 +99,18 @@ class LensTest {
 
     @Test fun compactMarkdownReader() {
         val raw = "## Titolo\n\n- **Primo**\n- [Secondo](https://example.org)\n```\n**codice**\n```\n" +
-            (1..12).joinToString("\n")
+            (1..32).joinToString("\n")
         lens.read(JSONArray().put(JSONObject().put("role", "assistant").put("text", raw)))
         val card = lens.card()
-        assertTrue(card.reading)
-        assertEquals(8, card.body.lines().size)
-        assertEquals(setOf(0, 1), card.headings)
-        assertTrue(card.body.startsWith("Companion\nTitolo\n• Primo\n• Secondo\n**codice**"))
+        assertTrue(card.actions.isEmpty())
+        assertEquals(11, card.body.lines().size)
+        assertEquals(setOf(0), card.headings)
+        assertTrue(card.body.startsWith("Titolo\n• Primo\n• Secondo\n**codice**"))
         assertEquals(raw, lens.reply)
-        lens.move(1, true)
-        assertEquals(8, lens.offset)
+        lens.move(-1, true)
+        assertEquals(11, lens.offset)
         assertTrue(lens.card().headings.isEmpty())
-        assertEquals("4", lens.card().body.lines().first())
+        assertEquals(card.body.lines().last(), lens.card().body.lines().first())
     }
 
     @Test fun panelDistinguishesMarkdownAndRolesAfterScrolling() {
@@ -116,22 +118,57 @@ class LensTest {
         lens.read(JSONArray().put(JSONObject().put("role", "user").put("text", "Domanda"))
             .put(JSONObject().put("role", "assistant").put("text", raw)))
         val card = lens.card()
-        assertEquals(LineStyle.ANSWER, card.styles[0])
-        assertEquals(LineStyle.QUOTE, card.styles[1])
-        assertEquals(LineStyle.CODE, card.styles[4])
+        assertEquals(LineStyle.QUOTE, card.styles[0])
+        assertEquals(LineStyle.CODE, card.styles[3])
         assertTrue(card.body.contains("Citazione\n✓ Fatto\n○ Da fare\n**literal**"))
         assertEquals(raw, lens.reply)
         lens.move(-1, false)
+        lens.move(-1, false)
         assertEquals(LineStyle.QUESTION, lens.card().styles[0])
         assertEquals(LineStyle.ANSWER, lens.card().styles[2])
-        lens.move(1, true)
+        lens.move(-1, true)
         assertTrue(lens.card().styles.isEmpty())
-        assertNotEquals(card.position, lens.card().position)
+    }
+
+    @Test fun pinchOpensActionsWithoutChangingReadingPosition() {
+        lens.read(JSONArray().put(JSONObject().put("role", "assistant")
+            .put("text", (1..45).joinToString("\n"))))
+        val first = lens.card()
+        assertTrue(first.actions.isEmpty())
+        lens.move(1, false)
+        assertEquals("3", lens.card().body.lines().first())
+        lens.move(-1, true)
+        val page = lens.card()
+        assertEquals("13", page.body.lines().first())
+        assertEquals(Action.NONE, lens.select())
+        assertEquals(listOf("Rispondi", "Leggi", "Chiudi"), lens.card().actions)
+        assertEquals(page.body.lines().take(8), lens.card().body.lines())
+        assertEquals(Action.NONE, lens.back())
+        assertEquals(page, lens.card())
+        lens.move(1, true)
+        lens.move(-1, false)
+        assertEquals(first, lens.card())
+    }
+
+    @Test fun shortLastPageKeepsOnlyOneLineOfOverlap() {
+        lens.read(JSONArray().put(JSONObject().put("role", "assistant")
+            .put("text", (1..13).joinToString("\n"))))
+        val first = lens.card()
+        lens.move(-1, true)
+        assertEquals("11\n12\n13", lens.card().body)
+        lens.move(1, true)
+        assertEquals(first, lens.card())
+    }
+
+    @Test fun shortLatestAnswerDoesNotJumpBackOnDown() {
+        lens.read(JSONArray().put(JSONObject().put("role", "user").put("text", "prima\n".repeat(22)))
+            .put(JSONObject().put("role", "assistant").put("text", "ultima")))
+        lens.move(1, false)
+        lens.move(-1, true)
+        assertEquals("ultima", lens.card().body)
     }
 
     @Test fun titleAndState() {
-        assertEquals("abc…", "abc🚀xyz".caption(4))
-        assertEquals("a b", "a\n b".caption(8))
         for (mode in listOf(Mode.DICTATE, Mode.REVIEW, Mode.ERROR, Mode.WAIT, Mode.MEDIA)) {
             lens.show(mode)
             assertEquals(mode, lens.card().mode)

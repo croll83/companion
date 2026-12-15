@@ -4,8 +4,10 @@ import org.json.JSONArray
 import java.text.BreakIterator
 
 internal data class LensCard(val title: String, val body: String, val actions: List<String>, val focus: Int = 0,
-    val reading: Boolean = false, val headings: Set<Int> = emptySet(),
+    val headings: Set<Int> = emptySet(),
     val items: List<SessionMenu.Item> = emptyList(), val position: String = "",
+    val shortcuts: List<SessionMenu.Shortcut> = emptyList(), val selection: Int = 0,
+    val section: SessionMenu.Section? = null, val backend: String? = null,
     val styles: Map<Int, LineStyle> = emptyMap(), val mode: Lens.Mode = Lens.Mode.LIST)
 
 internal enum class LineStyle { QUESTION, ANSWER, QUOTE, CODE }
@@ -24,8 +26,8 @@ internal class Lens(private val fit: ((String, Int, Boolean) -> Int)? = null) {
     private var transcript = listOf<String>()
     private val styles = mutableMapOf<Int, LineStyle>()
     private val headings = mutableSetOf<Int>()
-    private val pageSize get() = if (mode == Mode.READ) 8 else 6
-    private val lines get() = if (mode == Mode.READ) transcript else wrap(draft)
+    private val pageSize get() = if (mode == Mode.READ) 11 else 6
+    private val lines get() = if (mode == Mode.READ) transcript else wrap(draft, fit = fit)
     private val buttons get() = when (mode) {
         Mode.READ -> listOf("Rispondi", "Leggi", "Chiudi")
         Mode.DICTATE -> listOf("Fine", "Cancella", "Esci")
@@ -83,7 +85,9 @@ internal class Lens(private val fit: ((String, Int, Boolean) -> Int)? = null) {
             }
         }
         transcript = rows.ifEmpty { listOf("Nessun messaggio") }
-        if (reply.isEmpty()) offset = (transcript.size - pageSize).coerceAtLeast(0)
+        // The header already identifies the assistant. Keep the label when scrolling through older turns.
+        offset = if (reply.isEmpty()) (transcript.size - pageSize).coerceAtLeast(0)
+            else (offset + 1).coerceAtMost(transcript.lastIndex)
     }
 
     fun move(step: Int, horizontal: Boolean) {
@@ -93,12 +97,14 @@ internal class Lens(private val fit: ((String, Int, Boolean) -> Int)? = null) {
             focus = 0
         } else if (mode == Mode.READ && focus < 0 ||
             (mode == Mode.REVIEW || mode == Mode.DICTATE) && !horizontal) {
-            offset = (offset + step * if (horizontal) pageSize else 2).coerceIn(0, (lines.size - pageSize).coerceAtLeast(0))
+            val delta = if (horizontal) -step * (pageSize - 1) else step * 2
+            // Keep the last line as the first line of the next page, including a short final page.
+            if (delta < 0 || offset + pageSize < lines.size) offset = (offset + delta).coerceAtLeast(0)
         } else focus = Math.floorMod(focus + step, buttons.size)
     }
 
     fun back(): Action = when (mode) {
-        Mode.LIST -> if (menu.inDomain) { menu.home(); focus = 0; Action.NONE } else Action.CLOSE
+        Mode.LIST -> if (!menu.isHome) { menu.back(); focus = 0; Action.NONE } else Action.CLOSE
         Mode.READ -> if (focus < 0) Action.LIST else { focus = -1; Action.NONE }
         Mode.MEDIA -> { show(Mode.REVIEW); Action.NONE }
         Mode.REVIEW -> Action.DICTATE
@@ -113,7 +119,7 @@ internal class Lens(private val fit: ((String, Int, Boolean) -> Int)? = null) {
                 index == buttons.lastIndex -> back()
                 index == 1 -> { focus = 0; Action.FAVORITE }
                 menu.currentId != null -> Action.OPEN
-                else -> { menu.enterDomain(); focus = 0; Action.NONE }
+                else -> { menu.enter(); focus = 0; Action.NONE }
             }
             Mode.READ -> listOf(Action.DICTATE, Action.SPEAK, Action.LIST)[index]
             Mode.DICTATE -> listOf(Action.REVIEW, Action.DICTATE, Action.OPEN)[index]
@@ -149,11 +155,9 @@ internal class Lens(private val fit: ((String, Int, Boolean) -> Int)? = null) {
             else -> menu.currentName
         }
         if (mode == Mode.READ) {
-            val position = "${minOf(offset + pageSize, transcript.size) * 100L / transcript.size}%"
-            val label = if (focus < 0) title else "Azioni"
-            val header = notice.ifEmpty { label.ifBlank { "Chat" } }
-            val visible = transcript.drop(offset).take(pageSize)
-            return LensCard(header, visible.joinToString("\n"), buttons, focus, reading = true, position = position, mode = mode,
+            val header = notice.ifEmpty { title.ifBlank { "Chat" } }
+            val visible = transcript.subList(offset, minOf(transcript.size, offset + if (focus < 0) pageSize else 8))
+            return LensCard(header, visible.joinToString("\n"), if (focus < 0) emptyList() else buttons, focus, backend = menu.backend, mode = mode,
                 styles = visible.indices.mapNotNull { i -> styles[offset + i]?.let { i to it } }.toMap(),
                 headings = visible.indices.filterTo(mutableSetOf()) { offset + it in headings })
         }
