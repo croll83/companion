@@ -21,6 +21,10 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        if (state == null && DisplayActivity.handleLaunch(this, getIntent())) {
+            finish();
+            return;
+        }
         origin = getSharedPreferences(Client.PREFS, 0).getString(Client.SERVER, "");
         web = new WebView(this);
         setContentView(web);
@@ -94,7 +98,6 @@ public final class MainActivity extends Activity {
             }
         });
         if (origin.isEmpty()) setup(); else open(getIntent());
-        DisplayActivity.handleLaunch(this, getIntent());
     }
 
     private boolean trusted(String url) {
@@ -135,7 +138,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        DisplayActivity.handleLaunch(this, intent);
+        if (DisplayActivity.handleLaunch(this, intent)) return;
         if (!origin.isEmpty() && intent.hasExtra("session")) open(intent);
     }
 
@@ -165,7 +168,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onPause() {
-        web.removeCallbacks(registerPush);
+        if (web != null) web.removeCallbacks(registerPush);
         CookieManager.getInstance().flush();
         super.onPause();
     }
@@ -182,10 +185,10 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
-        web.removeCallbacks(registerPush);
+        if (web != null) web.removeCallbacks(registerPush);
         if (picker != null) picker.onReceiveValue(null);
         downloads.close();
-        web.destroy();
+        if (web != null) web.destroy();
         super.onDestroy();
     }
 }

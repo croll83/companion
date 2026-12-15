@@ -8,11 +8,12 @@ internal data class LensCard(val title: String, val body: String, val actions: L
     val items: List<SessionMenu.Item> = emptyList(), val position: String = "",
     val shortcuts: List<SessionMenu.Shortcut> = emptyList(), val selection: Int = 0,
     val section: SessionMenu.Section? = null, val backend: String? = null,
+    val sessionId: String? = null,
     val styles: Map<Int, LineStyle> = emptyMap(), val mode: Lens.Mode = Lens.Mode.LIST)
 
 internal enum class LineStyle { QUESTION, ANSWER, QUOTE, CODE }
 
-internal class Lens(private val fit: ((String, Int, Boolean) -> Int)? = null) {
+internal class Lens(private val compact: Boolean = false, private val fit: ((String, Int, Boolean) -> Int)? = null) {
     enum class Mode { LIST, READ, DICTATE, REVIEW, MEDIA, WAIT, ERROR }
     enum class Action { NONE, OPEN, CLOSE, LIST, FAVORITE, SPEAK, DICTATE, CONTINUE, REVIEW, SEND, PHOTO, LIBRARY, VIDEO, REMOVE }
     var mode = Mode.WAIT
@@ -26,7 +27,7 @@ internal class Lens(private val fit: ((String, Int, Boolean) -> Int)? = null) {
     private var transcript = listOf<String>()
     private val styles = mutableMapOf<Int, LineStyle>()
     private val headings = mutableSetOf<Int>()
-    private val pageSize get() = if (mode == Mode.READ) 11 else 6
+    private val pageSize get() = if (mode == Mode.READ) (if (compact) 9 else 11) else 6
     private val lines get() = if (mode == Mode.READ) transcript else wrap(draft, fit = fit)
     private val buttons get() = when (mode) {
         Mode.READ -> listOf("Rispondi", "Leggi", "Chiudi")
@@ -88,6 +89,23 @@ internal class Lens(private val fit: ((String, Int, Boolean) -> Int)? = null) {
         // The header already identifies the assistant. Keep the label when scrolling through older turns.
         offset = if (reply.isEmpty()) (transcript.size - pageSize).coerceAtLeast(0)
             else (offset + 1).coerceAtMost(transcript.lastIndex)
+    }
+
+    // A real band may dismiss the experience instead of sending Back.
+    // Preserve both page directions while reading and expose Back on the action strip.
+    fun navigate(step: Int, horizontal: Boolean): Action {
+        if (horizontal && step > 0 && focus == 0) {
+            if (mode == Mode.LIST && !menu.isHome) return back()
+            if (mode == Mode.READ) return Action.LIST
+        }
+        if (horizontal && mode == Mode.READ && focus >= 0) {
+            focus = Math.floorMod(focus - step, buttons.size)
+            return Action.NONE
+        }
+        if (horizontal && mode == Mode.LIST && !menu.isHome && menu.currentId != null) {
+            focus = if (step < 0 && focus == 0) 1 else 0
+        } else move(step, horizontal)
+        return Action.NONE
     }
 
     fun move(step: Int, horizontal: Boolean) {
@@ -156,8 +174,8 @@ internal class Lens(private val fit: ((String, Int, Boolean) -> Int)? = null) {
         }
         if (mode == Mode.READ) {
             val header = notice.ifEmpty { title.ifBlank { "Chat" } }
-            val visible = transcript.subList(offset, minOf(transcript.size, offset + if (focus < 0) pageSize else 8))
-            return LensCard(header, visible.joinToString("\n"), if (focus < 0) emptyList() else buttons, focus, backend = menu.backend, mode = mode,
+            val visible = transcript.subList(offset, minOf(transcript.size, offset + if (focus < 0) pageSize else minOf(8, pageSize - 1)))
+            return LensCard(header, visible.joinToString("\n"), if (focus < 0) emptyList() else buttons, focus, backend = menu.backend, mode = mode, sessionId = menu.currentId,
                 styles = visible.indices.mapNotNull { i -> styles[offset + i]?.let { i to it } }.toMap(),
                 headings = visible.indices.filterTo(mutableSetOf()) { offset + it in headings })
         }
@@ -177,7 +195,7 @@ internal class Lens(private val fit: ((String, Int, Boolean) -> Int)? = null) {
                     rows.drop(offset).take(pageSize).joinToString("\n")
             }
         }
-        return LensCard(title, text, buttons, focus, mode = mode)
+        return LensCard(title, text, buttons, focus, mode = mode, sessionId = menu.currentId)
     }
 
     companion object {

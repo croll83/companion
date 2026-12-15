@@ -8,7 +8,6 @@ import com.meta.wearable.dat.core.Wearables
 import com.meta.wearable.dat.core.selectors.AutoDeviceSelector
 import com.meta.wearable.dat.core.session.DeviceSession
 import com.meta.wearable.dat.core.session.DeviceSessionState
-import com.meta.wearable.dat.display.Display
 import com.meta.wearable.dat.display.addDisplay
 import com.meta.wearable.dat.display.types.*
 import com.meta.wearable.dat.display.views.*
@@ -35,8 +34,24 @@ class DisplayService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var session: DeviceSession? = null
-    private var display: Display? = null
-    private val lens = Lens { line, start, heading -> DisplayPanel.measureLine(line, start, heading) }
+    private val fast by lazy { getSharedPreferences(Client.PREFS, 0).getBoolean("fastDisplay", true) }
+    private val lens by lazy { Lens(fast) { line, start, heading -> DisplayPanel.measureLine(line, start, heading) } }
+    private val awake by lazy {
+        getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,
+            "Companion:Display").apply { setReferenceCounted(false) }
+    }
+    private var connection: Job? = null
+    private val displayJobs = mutableListOf<Job>()
+    private val favoriteUpdates = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (::client.isInitialized && key == client.origin && lens.mode == Mode.LIST) {
+            val saved = favorites.getStringSet(key, emptySet()).orEmpty()
+            if (saved != lens.menu.favorites) {
+                lens.menu.syncFavorites(saved)
+                lens.focus = 0
+                render()
+            }
+        }
+    }
     private val panel by lazy { DisplayPanel(resources) }
     private val favorites by lazy { getSharedPreferences("display-favorites", MODE_PRIVATE) }
     private var media: Media? = null
@@ -49,7 +64,9 @@ class DisplayService : Service() {
     private var reading: Job? = null
     private var timeout: Job? = null
     private var finished = false
-    private val cards = MutableStateFlow<LensCard?>(null)
+    // Identity distinguishes two visits to an identical screen, even during a rapid round trip.
+    private class Frame(val card: LensCard)
+    private val cards = MutableStateFlow<Frame?>(null)
     private lateinit var client: Client
 
     override fun onBind(intent: Intent?) = null
@@ -67,7 +84,11 @@ class DisplayService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == "stop") { stopSelf(); return START_NOT_STICKY }
         if (running) {
-            if (intent?.action == "file" && pickFile.value) {
+            if (intent?.action == "voice") {
+                if (connection?.isActive != true && lens.mode in setOf(Mode.READ, Mode.LIST, Mode.ERROR)) {
+                    connect(null)
+                }
+            } else if (intent?.action == "file" && pickFile.value) {
                 pickFile.value = false
                 val uri = intent.data
                 getSystemService(NotificationManager::class.java).notify(21, notification("Sessione sugli occhiali"))
@@ -82,22 +103,40 @@ class DisplayService : Service() {
         manager.createNotificationChannel(NotificationChannel("display", "Occhiali", NotificationManager.IMPORTANCE_LOW))
         startForeground(21, notification("Sessione sugli occhiali"))
         running = true
+        favorites.registerOnSharedPreferenceChangeListener(favoriteUpdates)
         Glasses.status.value = "Connessione agli occhiali…"
         tts = TextToSpeech(this) { result ->
             ready = result == TextToSpeech.SUCCESS
             if (ready) tts?.language = Locale.ITALIAN
         }
-        scope.launch {
+        connect(intent?.getStringExtra("show"))
+        return START_NOT_STICKY
+    }
+
+    private fun connect(target: String?) {
+        if (session != null) stopReading()
+        task?.cancel()
+        timeout?.cancel()
+        displayJobs.forEach { it.cancel() }
+        displayJobs.clear()
+        cards.value = null
+        displayed = null
+        val old = session
+        session = null
+        awake.acquire(30000L)
+        connection = scope.launch {
             try {
-                client = withContext(Dispatchers.IO) { Client(this@DisplayService) }
-                withTimeout(25000) { startLens() }
+                withTimeout(25000) {
+                    old?.stop()
+                    client = withContext(Dispatchers.IO) { Client(this@DisplayService) }
+                    startLens()
+                }
                 Glasses.status.value = "Display attivo"
-                list(intent?.getStringExtra("show"))
+                list(target)
             } catch (e: Exception) {
                 if (isActive) finish("Connessione non riuscita. Verifica accesso, Bluetooth e Meta AI.")
             }
         }
-        return START_NOT_STICKY
     }
 
     private suspend fun startLens() {
@@ -107,48 +146,57 @@ class DisplayService : Service() {
         s.start()
         s.state.first { it == DeviceSessionState.STARTED }
         val d = s.addDisplay(DisplayConfiguration()).fold({ it }, { _, _ -> error("display") })
-        display = d
         d.state.first { it == DisplayState.STARTED }
         val inputs = s.addInputs(InputsConfiguration(sources = setOf(InputSource.CAPTOUCH,
             InputSource.NEURAL_BAND, InputSource.CAPTURE_BUTTON), consumeBack = true))
             .fold({ it }, { _, _ -> error("inputs") })
-        scope.launch {
+        displayJobs += scope.launch {
             s.state.first { it == DeviceSessionState.STOPPED }
             finish("Sessione terminata")
         }
-        scope.launch {
+        displayJobs += scope.launch {
             d.state.first { it == DisplayState.CLOSED || it == DisplayState.STOPPED }
             finish("Display chiuso")
         }
-        scope.launch {
-            cards.filterNotNull().collect { card ->
-                val frame = withContext(Dispatchers.Default) { panel.frame(card) }
+        displayJobs += scope.launch {
+            cards.filterNotNull().collectLatest { update ->
+                val card = update.card
+                // Skip transient loading screens for quick requests and coalesce fast swipes.
+                delay(if (card.mode == Mode.WAIT) 200 else 30)
+                if (cards.value !== update) return@collectLatest
+                val native = fast || card.mode == Mode.WAIT
+                val frame = if (native) null else withContext(Dispatchers.Default) { panel.frame(card) }
                 // Some transports acknowledge a frame before the SDK starts waiting.
                 // Retry a visual update once, never a user action or message.
                 for (attempt in 0..1) {
-                    if (cards.value !== card) break
-                    val result = d.sendContent {
-                        flexBox(direction = Direction.COLUMN) {
-                            image(bitmap = frame, sizePreset = ImageSize.FILL, cornerRadius = CornerRadius.NONE)
+                    if (cards.value !== update) break
+                    // A missed acknowledgement normally blocks DAT for five seconds.
+                    // Bound the first wait on small payloads. Keep the SDK timeout on retry.
+                    suspend fun transmit() = d.sendContent {
+                        flexBox(direction = Direction.COLUMN, gap = if (frame == null) 8 else 0,
+                             alignment = Alignment.CENTER) {
+                            if (frame == null) fastPanel(card, panel)
+                            else image(bitmap = frame, sizePreset = ImageSize.FILL, cornerRadius = CornerRadius.NONE)
                         }
                     }
-                    if (result.isSuccess) {
+                    val result = if (native && attempt == 0) withTimeoutOrNull(900) { transmit() }
+                        else transmit()
+                    ensureActive()
+                    if (result?.isSuccess == true) {
                         displayed = card
                         break
                     }
-                    if (attempt == 1) finish("Invio al display non riuscito") else delay(200)
+                    if (attempt == 1) finish("Invio al display non riuscito") else delay(60)
                 }
-                delay(120)
             }
         }
-        scope.launch {
+        displayJobs += scope.launch {
             inputs.events.collect { event ->
                 when (event) {
                     is InputEvent.Nav -> {
                         val dir = event.direction
-                        lens.move(if (dir == NavDirection.UP || dir == NavDirection.LEFT) -1 else 1,
-                            dir == NavDirection.LEFT || dir == NavDirection.RIGHT)
-                        render()
+                        perform(lens.navigate(if (dir == NavDirection.UP || dir == NavDirection.LEFT) -1 else 1,
+                            dir == NavDirection.LEFT || dir == NavDirection.RIGHT))
                     }
                     is InputEvent.Select -> select()
                     is InputEvent.Back -> perform(lens.back())
@@ -160,7 +208,12 @@ class DisplayService : Service() {
     }
 
     private fun render() {
-        cards.value = lens.card()
+        awake.acquire(185000L)
+        val next = lens.card()
+        if (next != cards.value?.card) {
+            displayed = null
+            cards.value = Frame(next)
+        }
         timeout?.cancel()
         timeout = scope.launch { delay(180000); finish("Sessione inattiva") }
     }
@@ -172,7 +225,7 @@ class DisplayService : Service() {
         lastSelect = now
         // An input arriving while the confirmation card is still in transit cannot send.
         val openingActions = lens.mode == Mode.READ && lens.focus < 0
-        if (displayed !== cards.value && lens.mode != Mode.DICTATE && !openingActions) return
+        if ((displayed == null || displayed !== cards.value?.card) && lens.mode != Mode.DICTATE && !openingActions) return
         perform(lens.select())
     }
 
@@ -181,7 +234,12 @@ class DisplayService : Service() {
             Action.NONE -> render()
             Action.OPEN -> open()
             Action.CLOSE -> finish("Display chiuso")
-            Action.LIST -> list(null)
+            Action.LIST -> if (lens.mode == Mode.READ) {
+                stopReading()
+                lens.show(Mode.LIST)
+                lens.menu.syncFavorites(favorites.getStringSet(client.origin, emptySet()).orEmpty())
+                render()
+            } else list(null)
             Action.FAVORITE -> {
                 lens.menu.toggleFavorite()
                 favorites.edit().putStringSet(client.origin, lens.menu.favorites).apply()
@@ -264,7 +322,13 @@ class DisplayService : Service() {
         lens.read(JSONArray(request("sessions/$id/chat?turns=2")))
         render()
         getSystemService(NotificationManager::class.java).cancel(id, 1)
-        runCatching { request("sessions/$id/read", JSONObject()) }
+        runCatching { request("sessions/$id/read", JSONObject()) }.onSuccess {
+            lens.menu.markRead(id, lens.mode == Mode.LIST)
+            if (lens.mode == Mode.LIST) {
+                lens.focus = 0
+                render()
+            }
+        }
     }
 
     private fun dictate(append: Boolean = false) {
@@ -360,6 +424,8 @@ class DisplayService : Service() {
     }
 
     override fun onDestroy() {
+        favorites.unregisterOnSharedPreferenceChangeListener(favoriteUpdates)
+        if (awake.isHeld) awake.release()
         running = false
         pickFile.value = false
         scope.cancel()

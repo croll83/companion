@@ -23,6 +23,25 @@ internal class DisplayPanel(resources: Resources) {
     private val muted = 0xffb3c2d1.toInt()
     private val white = Color.WHITE
 
+    // Only tiny marks travel as bitmaps in the fast layout. DAT lays out the text.
+    val smallLogo by lazy { Bitmap.createScaledBitmap(logo, 36, 36, true) }
+    val sectionMarks by lazy {
+        sections.mapValues { (_, mark) ->
+            Bitmap.createBitmap(36, 36, Bitmap.Config.ARGB_8888).also {
+                canvas = Canvas(it)
+                glyph(mark.first, 18f, 18f, 32f, mark.second)
+            }
+        }
+    }
+    val marks by lazy {
+        listOf("claude", "codex", "local").associateWith { backend ->
+            Bitmap.createBitmap(36, 36, Bitmap.Config.ARGB_8888).also {
+                canvas = Canvas(it)
+                harness(backend, 18f, 18f, 33f)
+            }
+        }
+    }
+
     fun frame(card: LensCard): Bitmap {
         val bitmap = Bitmap.createBitmap(600, 600, Bitmap.Config.ARGB_8888)
         canvas = Canvas(bitmap)
@@ -174,6 +193,8 @@ internal class DisplayPanel(resources: Resources) {
             }
         }
         val label = card.actions[card.focus]
+        if (card.actions.size == 3 && card.focus == 0)
+            text("← " + card.actions[1] + "     Indietro →", 300f, 475f, 22f, muted)
         brush(cyan)
         canvas.drawRoundRect(174f, 492f, 426f, 572f, 40f, 40f, paint)
         text(label, 300f, 532f, 31f, Color.BLACK, true)
