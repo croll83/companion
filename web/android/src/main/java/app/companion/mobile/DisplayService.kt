@@ -12,6 +12,7 @@ import com.meta.wearable.dat.display.addDisplay
 import com.meta.wearable.dat.display.types.*
 import com.meta.wearable.dat.display.views.*
 import com.meta.wearable.dat.inputs.addInputs
+import com.meta.wearable.dat.inputs.removeInputs
 import com.meta.wearable.dat.inputs.types.*
 import com.meta.wearable.dat.speech.addSpeech
 import com.meta.wearable.dat.speech.removeSpeech
@@ -35,12 +36,14 @@ class DisplayService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var session: DeviceSession? = null
     private val fast by lazy { getSharedPreferences(Client.PREFS, 0).getBoolean("fastDisplay", true) }
-    private val lens by lazy { Lens(fast) { line, start, heading -> DisplayPanel.measureLine(line, start, heading) } }
+    private val stock by lazy { fast && getSharedPreferences(Client.PREFS, 0).getBoolean("stockReader", true) }
+    private val lens by lazy { Lens(fast, stock) { line, start, heading -> DisplayPanel.measureLine(line, start, heading) } }
     private val awake by lazy {
         getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,
             "Companion:Display").apply { setReferenceCounted(false) }
     }
     private var connection: Job? = null
+    private var inputJob: Job? = null
     private val displayJobs = mutableListOf<Job>()
     private val favoriteUpdates = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (::client.isInitialized && key == client.origin && lens.mode == Mode.LIST) {
@@ -117,6 +120,7 @@ class DisplayService : Service() {
         if (session != null) stopReading()
         task?.cancel()
         timeout?.cancel()
+        inputJob?.cancel()
         displayJobs.forEach { it.cancel() }
         displayJobs.clear()
         cards.value = null
@@ -147,9 +151,7 @@ class DisplayService : Service() {
         s.state.first { it == DeviceSessionState.STARTED }
         val d = s.addDisplay(DisplayConfiguration()).fold({ it }, { _, _ -> error("display") })
         d.state.first { it == DisplayState.STARTED }
-        val inputs = s.addInputs(InputsConfiguration(sources = setOf(InputSource.CAPTOUCH,
-            InputSource.NEURAL_BAND, InputSource.CAPTURE_BUTTON), consumeBack = true))
-            .fold({ it }, { _, _ -> error("inputs") })
+        inputJob = listen(s)
         displayJobs += scope.launch {
             s.state.first { it == DeviceSessionState.STOPPED }
             finish("Sessione terminata")
@@ -164,6 +166,20 @@ class DisplayService : Service() {
                 // Skip transient loading screens for quick requests and coalesce fast swipes.
                 delay(if (card.mode == Mode.WAIT) 200 else 30)
                 if (cards.value !== update) return@collectLatest
+                // Let the display itself handle scrolling and native button focus.
+                if (card.nativeReading && inputJob != null) {
+                    inputJob?.cancel()
+                    inputJob = null
+                    if (!s.removeInputs().isSuccess) {
+                        finish("Scorrimento non disponibile")
+                        return@collectLatest
+                    }
+                } else if (!card.nativeReading && inputJob == null) {
+                    inputJob = runCatching { listen(s) }.getOrElse {
+                        finish("Comandi non disponibili")
+                        return@collectLatest
+                    }
+                }
                 val native = fast || card.mode == Mode.WAIT
                 val frame = if (native) null else withContext(Dispatchers.Default) { panel.frame(card) }
                 // Some transports acknowledge a frame before the SDK starts waiting.
@@ -175,7 +191,18 @@ class DisplayService : Service() {
                     suspend fun transmit() = d.sendContent {
                         flexBox(direction = Direction.COLUMN, gap = if (frame == null) 16 else 0,
                              alignment = Alignment.CENTER) {
-                            if (frame == null) fastPanel(card, panel)
+                            if (card.nativeReading) readerPanel(card, panel) { control ->
+                                scope.launch {
+                                    if (cards.value !== update || displayed !== card) return@launch
+                                    when (control) {
+                                        ReaderControl.REPLY -> perform(Action.DICTATE)
+                                        ReaderControl.SPEAK -> perform(Action.SPEAK)
+                                        ReaderControl.BACK -> perform(Action.LIST)
+                                        ReaderControl.HISTORY -> { lens.toggleHistory(); render() }
+                                    }
+                                }
+                            }
+                            else if (frame == null) fastPanel(card, panel)
                             else image(bitmap = frame, sizePreset = ImageSize.FILL, cornerRadius = CornerRadius.NONE)
                         }
                     }
@@ -190,8 +217,15 @@ class DisplayService : Service() {
                 }
             }
         }
-        displayJobs += scope.launch {
+    }
+
+    private fun listen(s: DeviceSession): Job {
+        val inputs = s.addInputs(InputsConfiguration(sources = setOf(InputSource.CAPTOUCH,
+            InputSource.NEURAL_BAND, InputSource.CAPTURE_BUTTON), consumeBack = true))
+            .fold({ it }, { _, _ -> error("inputs") })
+        return scope.launch {
             inputs.events.collect { event ->
+                if (cards.value?.card?.nativeReading == true) return@collect
                 when (event) {
                     is InputEvent.Nav -> {
                         val dir = event.direction
@@ -215,7 +249,8 @@ class DisplayService : Service() {
             cards.value = Frame(next)
         }
         timeout?.cancel()
-        timeout = scope.launch { delay(180000); finish("Sessione inattiva") }
+        // The phone cannot observe local scrolling. Give readers longer without extending the CPU lock.
+        timeout = scope.launch { delay(if (next.nativeReading) 600000L else 180000L); finish("Sessione inattiva") }
     }
 
     private fun select() {
