@@ -1,3 +1,4 @@
+import { BackendIcon, FeedBackend } from "./BackendIcon.js";
 import { Fragment, useEffect, useRef, useMemo, useState, useCallback } from "react";
 import { useStore } from "../store.js";
 import { loadMoreHistory } from "../ws.js";
@@ -300,7 +301,7 @@ function ToolMessageGroup({ group }: { group: ToolMsgGroup }) {
     return (
       <div className="animate-[fadeSlideIn_0.3s_ease-out]">
         <div className="flex items-start gap-3">
-          <AssistantAvatar />
+          <BackendIcon size="avatar" />
           <div className="flex-1 min-w-0">
             <div className="border border-cc-border rounded-[10px] overflow-hidden bg-cc-card tool-card">
               <button
@@ -338,7 +339,7 @@ function ToolMessageGroup({ group }: { group: ToolMsgGroup }) {
   return (
     <div className="animate-[fadeSlideIn_0.3s_ease-out]">
       <div className="flex items-start gap-3">
-        <AssistantAvatar />
+        <BackendIcon size="avatar" />
         <div className="flex-1 min-w-0">
           <div className="border border-cc-border rounded-[10px] overflow-hidden bg-cc-card tool-card">
             <button
@@ -668,18 +669,6 @@ function SubagentContainer({ group }: { group: SubagentGroup }) {
   );
 }
 
-function AssistantAvatar() {
-  return (
-    <div className="w-7 h-7 rounded-full avatar-ring flex items-center justify-center shrink-0 mt-0.5">
-      <div className="avatar-inner w-full h-full rounded-full flex items-center justify-center">
-        <svg viewBox="0 0 16 16" fill="currentColor" className="w-3.5 h-3.5 text-cc-primary">
-          <path d="M8 2L10.5 6.5L15 8L10.5 9.5L8 14L5.5 9.5L1 8L5.5 6.5L8 2Z" />
-        </svg>
-      </div>
-    </div>
-  );
-}
-
 // ─── Main Feed ───────────────────────────────────────────────────────────────
 
 export function MessageFeed({ sessionId }: { sessionId: string }) {
@@ -689,6 +678,8 @@ export function MessageFeed({ sessionId }: { sessionId: string }) {
       (session) => session.sessionId === sessionId,
     ),
   );
+  const bridgeBackend = useStore((s) => s.sessions?.get(sessionId)?.backend_type);
+  const backend = sdkSession?.local ? "local" : bridgeBackend ?? sdkSession?.backendType ?? "claude";
   const streamingStartedAt = useStore((s) =>
     s.streamingStartedAt.get(sessionId),
   );
@@ -1119,7 +1110,9 @@ export function MessageFeed({ sessionId }: { sessionId: string }) {
               </button>
             </div>
           )}
-          <FeedEntries entries={visibleEntries} toolActivity={toolActivity} daySeparators={daySeparators} />
+          <FeedBackend value={backend}>
+            <FeedEntries entries={visibleEntries} toolActivity={toolActivity} daySeparators={daySeparators} />
+          </FeedBackend>
 
           {/* Tool progress indicator */}
           {toolProgress && toolProgress.size > 0 && !hasStreamingAssistant && (
@@ -1146,7 +1139,7 @@ export function MessageFeed({ sessionId }: { sessionId: string }) {
           {/* Generation stats bar */}
           {sessionStatus === "running" && elapsed > 0 && (
             <div className="flex items-center gap-2 text-[11px] text-cc-muted font-mono-code pl-10 stats-glow py-1">
-              <span className="inline-block w-2 h-2 rounded-full bg-cc-primary animate-[typing-breathe_1.5s_ease-in-out_infinite]" />
+              {!hasStreamingAssistant && <BackendIcon backend={backend} busy size="status" />}
               <span className="text-cc-fg/70">Generating</span>
               <span className="text-cc-muted/30">|</span>
               <span className="tabular-nums">{formatElapsed(elapsed)}</span>

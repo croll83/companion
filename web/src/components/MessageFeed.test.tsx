@@ -35,6 +35,7 @@ const mockStoreValues: Record<string, unknown> = {};
 vi.mock("../store.js", () => ({
   useStore: (selector: (state: Record<string, unknown>) => unknown) => {
     const state = {
+      sessions: mockStoreValues.sessions ?? new Map(),
       messages: mockStoreValues.messages ?? new Map(),
       streaming: mockStoreValues.streaming ?? new Map(),
       streamingStartedAt: mockStoreValues.streamingStartedAt ?? new Map(),
@@ -105,6 +106,7 @@ function setSdkSessions(sessions: Array<Record<string, unknown>>) {
 }
 
 function resetStore() {
+  mockStoreValues.sessions = new Map();
   mockStoreValues.messages = new Map();
   mockStoreValues.streaming = new Map();
   mockStoreValues.streamingStartedAt = new Map();
@@ -939,7 +941,7 @@ describe("MessageFeed - day separators", () => {
     expect(separators()).toHaveLength(1);
   });
 
-  it("passes axe with day separators and message times", async () => {
+  it("passes axe accessibility checks with day separators and message times", async () => {
     const { axe } = await import("vitest-axe");
     mockStoreValues.timeZone = ROME;
     const sid = "days-axe";
@@ -950,4 +952,40 @@ describe("MessageFeed - day separators", () => {
     const { container } = render(<MessageFeed sessionId={sid} />);
     expect(await axe(container)).toHaveNoViolations();
   });
+});
+
+// A running turn may be waiting on a tool before the assistant starts streaming.
+// Only one activity glyph should move, and finished replies retain their own logo.
+it.each([
+  ["claude", { backendType: "claude" }],
+  ["codex", { backendType: "codex" }],
+  ["local", { backendType: "claude", local: { provider: "lab" } }],
+])("tracks %s from waiting to streaming to a finished reply", (backend, session) => {
+  const sid = "icon-session";
+  setSdkSessions([{ sessionId: sid, ...session }]);
+  setStoreStatus(sid, "running");
+  setStoreStreamingStartedAt(sid, Date.now() - 3000);
+  const user = makeMessage({ role: "user", content: "Hi" });
+  setStoreMessages(sid, [user]);
+  const { container, rerender } = render(<MessageFeed sessionId={sid} />);
+  const selector = `[data-backend-icon="${backend}"]`;
+  expect(container.querySelector(`.stats-glow ${selector} .reply-burst`)).toBeTruthy();
+  const reply = makeMessage({ role: "assistant", content: "Hello", isStreaming: true });
+  setStoreMessages(sid, [user, reply]);
+  rerender(<MessageFeed sessionId={sid} />);
+  expect(container.querySelectorAll(`${selector} .reply-burst`)).toHaveLength(1);
+  expect(container.querySelector(".stats-glow .reply-burst")).toBeNull();
+  setStoreMessages(sid, [user, { ...reply, isStreaming: false }]);
+  setStoreStatus(sid, "idle");
+  rerender(<MessageFeed sessionId={sid} />);
+  expect(container.querySelector(".reply-burst")).toBeNull();
+  expect(container.querySelector(selector)).toBeTruthy();
+});
+
+// The bridge can identify the backend before the SDK session list has loaded.
+it("matches the sidebar for a Codex session with only bridge state", () => {
+  mockStoreValues.sessions = new Map([["early", { backend_type: "codex" }]]);
+  setStoreMessages("early", [makeMessage({ role: "assistant", content: "Hi" })]);
+  const { container } = render(<MessageFeed sessionId="early" />);
+  expect(container.querySelector('[data-backend-icon="codex"]')).toBeTruthy();
 });

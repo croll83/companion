@@ -22,6 +22,10 @@ describe("Playground", () => {
     render(<Playground />);
 
     expect(screen.getByText("Component Playground")).toBeTruthy();
+    // Display all three idle and streaming states for visual comparison.
+    const icons = screen.getByTestId("backend-icons");
+    expect(within(icons).getAllByRole("img")).toHaveLength(3);
+    expect(icons.querySelectorAll(".reply-burst")).toHaveLength(3);
     expect(screen.getByText("Real Chat Stack")).toBeTruthy();
 
     const realChat = screen.getByTestId("playground-real-chat-stack");
@@ -99,7 +103,7 @@ describe("Playground", () => {
   it("passes axe accessibility checks on the Browser Preview and Session Creation Progress sections", async () => {
     const { axe } = await import("vitest-axe");
     render(<Playground />);
-    for (const name of ["Browser Preview", "Session Creation Progress"]) {
+    for (const name of ["Browser Preview", "Session Creation Progress", "Streaming Indicator"]) {
       const section = screen.getByRole("heading", { name }).closest("section")!;
       expect(await axe(section)).toHaveNoViolations();
     }

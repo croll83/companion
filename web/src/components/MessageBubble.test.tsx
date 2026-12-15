@@ -366,6 +366,18 @@ describe("MessageBubble - content block grouping", () => {
 // ─── Streaming phase rendering ──────────────────────────────────────────────
 
 describe("MessageBubble - streaming", () => {
+  // Both draft shapes must animate without leaving an active icon in history.
+  it("keeps activity through thinking and content blocks then stops", () => {
+    const draft = makeMessage({ role: "assistant", content: "Working", isStreaming: true, streamingPhase: "thinking" });
+    const { container, rerender } = render(<MessageBubble message={draft} />);
+    expect(container.querySelector(".reply-burst")).toBeTruthy();
+    const blocks: ContentBlock[] = [{ type: "text", text: "Done" }];
+    rerender(<MessageBubble message={{ ...draft, contentBlocks: blocks }} />);
+    expect(container.querySelector(".reply-burst")).toBeTruthy();
+    rerender(<MessageBubble message={{ ...draft, contentBlocks: blocks, isStreaming: false }} />);
+    expect(container.querySelector(".reply-burst")).toBeNull();
+  });
+
   it("renders thinking phase as ThinkingBlock during streaming", () => {
     // When isStreaming=true and streamingPhase="thinking", content should render as ThinkingBlock (italic)
     const msg = makeMessage({
@@ -808,7 +820,7 @@ describe("MessageBubble - send time", () => {
     expect(container.querySelector("time")?.getAttribute("title")).toContain("(Asia/Tokyo)");
   });
 
-  it("passes axe with times on user, assistant and error bubbles", async () => {
+  it("passes axe accessibility checks with times on user, assistant and error bubbles", async () => {
     const { axe } = await import("vitest-axe");
     const { container } = render(
       <div>

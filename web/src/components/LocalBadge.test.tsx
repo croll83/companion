@@ -6,7 +6,7 @@ import { LocalBadge } from "./LocalBadge.js";
 
 /**
  * "Local · provider/model" on a session that runs on a local provider: the
- * full badge (header) and the two-letter pill (sidebar) with the full label
+ * full badge (header) and the logo (sidebar) with the full label
  * as accessible name; a deleted provider says the session cannot start.
  */
 const LOCAL = { provider: "lab", model: "my-model", providerName: "Lab", effortLevels: [] };
@@ -17,9 +17,9 @@ describe("LocalBadge", () => {
     expect(screen.getByText("Local · Lab/my-model")).toBeInTheDocument();
   });
 
-  it("renders the compact pill with the full label as its name", () => {
+  it("renders the compact logo with the full label as its name", () => {
     render(<LocalBadge local={LOCAL} compact />);
-    expect(screen.getByRole("img", { name: "Local · Lab/my-model" })).toHaveTextContent("LO");
+    expect(screen.getByRole("img", { name: "Local · Lab/my-model" })).toHaveAttribute("data-backend-icon", "local");
   });
 
   it("flags a deleted provider", () => {

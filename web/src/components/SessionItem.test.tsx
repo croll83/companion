@@ -153,21 +153,21 @@ describe("SessionItem", () => {
   // --- Backend badge ---
 
   it("shows Codex badge for codex backend type", () => {
-    // The CX badge distinguishes Codex sessions from Claude Code.
+    // The Codex logo distinguishes Codex sessions from Claude Code.
     render(<SessionItem {...buildProps({ session: makeSession({ backendType: "codex" }) })} />);
-    expect(screen.getByText("CX")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Codex" })).toBeInTheDocument();
   });
 
-  it("shows CC badge for claude backend type", () => {
+  it("shows Anthropic logo for claude backend type", () => {
     render(<SessionItem {...buildProps()} />);
-    expect(screen.getByText("CC")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Anthropic · Claude Code" })).toBeInTheDocument();
   });
 
-  // A session on a local provider: "LO" with the full label as its name, instead of CC.
-  it("shows the LO badge for a session on a local provider", () => {
+  // A session on a local provider: show the provider and model in the accessible name.
+  it("shows the vLLM logo for a session on a local provider", () => {
     render(<SessionItem {...buildProps({ session: makeSession({ local: { provider: "lab", model: "my-model", providerName: "Lab", effortLevels: [] } }) })} />);
-    expect(screen.getByRole("img", { name: "Local · Lab/my-model" })).toHaveTextContent("LO");
-    expect(screen.queryByText("CC")).not.toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Local · Lab/my-model" })).toHaveAttribute("data-backend-icon", "local");
+    expect(screen.queryByRole("img", { name: "Anthropic · Claude Code" })).not.toBeInTheDocument();
   });
 
 

@@ -621,10 +621,8 @@ describe("Sidebar", () => {
     expect(screen.queryByText("-20")).not.toBeInTheDocument();
   });
 
-  it("codex session shows CX badge when bridgeState is missing", () => {
+  it("codex session shows Codex logo when bridgeState is missing", () => {
     // Only sdkInfo available (no WS session_init received yet).
-    // The redesigned session item uses text badges ("CC" / "CX") instead
-    // of colored dots with title attributes.
     const sdk = makeSdkSession("s1", { backendType: "codex" });
     mockState = createMockState({
       sessions: new Map(),
@@ -632,12 +630,10 @@ describe("Sidebar", () => {
     });
 
     render(<Sidebar />);
-    expect(screen.getByText("CX")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Codex" })).toBeInTheDocument();
   });
 
   it("session shows correct backend badge based on backendType", () => {
-    // The redesigned session item uses "CC" for Claude and "CX" for Codex
-    // as small pill badges instead of colored dots.
     const session1 = makeSession("s1", { backend_type: "claude" });
     const session2 = makeSession("s2", { backend_type: "codex" });
     const sdk1 = makeSdkSession("s1", { backendType: "claude" });
@@ -648,8 +644,8 @@ describe("Sidebar", () => {
     });
 
     render(<Sidebar />);
-    expect(screen.getAllByText("CC").length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText("CX").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByRole("img", { name: "Anthropic · Claude Code" }).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByRole("img", { name: "Codex" }).length).toBeGreaterThanOrEqual(1);
   });
 
   it("sessions in different folders share their domain's list", () => {
