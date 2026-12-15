@@ -25,6 +25,13 @@ internal class DisplayPanel(resources: Resources) {
 
     // Only tiny marks travel as bitmaps in the fast layout. DAT lays out the text.
     val smallLogo by lazy { Bitmap.createScaledBitmap(logo, 36, 36, true) }
+    val pointer by lazy {
+        Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888).also {
+            canvas = Canvas(it)
+            brush(cyan)
+            canvas.drawCircle(16f, 16f, 10f, paint)
+        }
+    }
     val sectionMarks by lazy {
         sections.mapValues { (_, mark) ->
             Bitmap.createBitmap(36, 36, Bitmap.Config.ARGB_8888).also {

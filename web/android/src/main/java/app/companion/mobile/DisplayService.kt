@@ -173,7 +173,7 @@ class DisplayService : Service() {
                     // A missed acknowledgement normally blocks DAT for five seconds.
                     // Bound the first wait on small payloads. Keep the SDK timeout on retry.
                     suspend fun transmit() = d.sendContent {
-                        flexBox(direction = Direction.COLUMN, gap = if (frame == null) 8 else 0,
+                        flexBox(direction = Direction.COLUMN, gap = if (frame == null) 16 else 0,
                              alignment = Alignment.CENTER) {
                             if (frame == null) fastPanel(card, panel)
                             else image(bitmap = frame, sizePreset = ImageSize.FILL, cornerRadius = CornerRadius.NONE)

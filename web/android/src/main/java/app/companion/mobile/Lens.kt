@@ -235,3 +235,24 @@ internal class Lens(private val compact: Boolean = false, private val fit: ((Str
         }
     }
 }
+
+internal data class LensControl(val label: String, val selected: Boolean)
+
+// Lay out the visible controls in gesture order, keeping the primary selection central.
+internal fun LensCard.controls(): List<LensControl> {
+    if (focus !in actions.indices) return emptyList()
+    val indices = when {
+        actions.size == 3 && mode in setOf(Lens.Mode.READ, Lens.Mode.LIST) -> listOf(1, 0, 2)
+        actions.size > 3 -> listOf(Math.floorMod(focus - 1, actions.size), focus, (focus + 1) % actions.size)
+        else -> actions.indices.toList()
+    }
+    return indices.map { index ->
+        val label = when {
+            mode == Lens.Mode.READ && index == 2 -> "Indietro"
+            mode == Lens.Mode.LIST && actions.size == 3 && index == 1 ->
+                if (actions[index].startsWith("Rimuovi")) "★ Togli" else "☆ Salva"
+            else -> actions[index]
+        }
+        LensControl(label, index == focus)
+    }
+}
