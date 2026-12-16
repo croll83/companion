@@ -2212,6 +2212,59 @@ describe("Browser message routing", () => {
     expect(messageTypes).toEqual(["user_message", "user_message", "mcp_get_status"]);
   });
 
+  // A launch that failed had already taken the queued message (a wake-up, a
+  // Telegram message): it must reach the next launch, not disappear. And the
+  // end of a replaced process is not an error of the session that goes on.
+  it("delivers a message taken by a failed launch to the next one, without the old one's errors", () => {
+    bridge.getOrCreateSession("codex-undelivered", "codex");
+    const make = (connected: boolean) => {
+      const on: { error?: (e: string, m: unknown[]) => void; message?: (m: any) => void } = {};
+      const send = vi.fn(() => true);
+      return { on, send, adapter: {
+        isConnected: () => connected, send, disconnect: async () => {}, onBrowserMessage: (cb: any) => { on.message = cb; },
+        onSessionMeta: () => {}, onDisconnect: () => {}, onInitError: (cb: any) => { on.error = cb; },
+      } };
+    };
+    const session = bridge.getSession("codex-undelivered")!;
+    const msg = { type: "user_message", content: "wake up" };
+    const first = make(false);
+    bridge.attachBackendAdapter("codex-undelivered", first.adapter as any, "codex");
+    first.on.error!("locked", [msg]);
+    expect(session.pendingMessages).toEqual([JSON.stringify(msg)]);
+
+    const second = make(true);
+    bridge.attachBackendAdapter("codex-undelivered", second.adapter as any, "codex");
+    expect(second.send).toHaveBeenCalledWith(msg);
+    expect(session.pendingMessages).toEqual([]);
+
+    const ws = makeBrowserSocket("codex-undelivered");
+    bridge.handleBrowserOpen(ws, "codex-undelivered");
+    ws.send.mockClear();
+    first.on.message!({ type: "error", message: "Transport closed" });
+    first.on.error!("Transport closed", [{ type: "user_message", content: "late" }]);
+    expect(ws.send.mock.calls.filter(([m]: any[]) => String(m).includes("Transport closed"))).toEqual([]);
+    expect(second.send).toHaveBeenLastCalledWith({ type: "user_message", content: "late" });
+  });
+
+  // An orphan Codex that finished initializing a minute late pointed the session
+  // at its own empty thread (2026-12-16). Only the attached adapter may do it.
+  it("ignores session metadata from an adapter that was replaced", () => {
+    bridge.getOrCreateSession("codex-replaced", "codex");
+    const metas: ((meta: any) => void)[] = [];
+    const makeAdapter = () => ({
+      isConnected: () => true, send: () => true, disconnect: async () => {}, onBrowserMessage: () => {},
+      onSessionMeta: (cb: (meta: any) => void) => { metas.push(cb); }, onDisconnect: () => {}, onInitError: () => {},
+    });
+    bridge.attachBackendAdapter("codex-replaced", makeAdapter() as any, "codex");
+    bridge.attachBackendAdapter("codex-replaced", makeAdapter() as any, "codex");
+    const received = vi.fn();
+    companionBus.on("session:cli-id-received", received);
+    metas[0]({ cliSessionId: "thr-orphan" });
+    metas[1]({ cliSessionId: "thr-live" });
+    companionBus.off("session:cli-id-received", received);
+    expect(received.mock.calls.map(([e]) => e.cliSessionId)).toEqual(["thr-live"]);
+  });
+
   it("flushes bridge-queued messages when codex session init marks the adapter connected", () => {
     const browser = makeBrowserSocket("codex-init-flush");
     bridge.handleBrowserOpen(browser, "codex-init-flush");
