@@ -575,7 +575,9 @@ describe("launch", () => {
     expect(cmdAndArgs).toContain("--enable");
     expect(cmdAndArgs).toContain("multi_agent");
     expect(cmdAndArgs).toContain("-c");
-    expect(cmdAndArgs).toContain("tools.webSearch=true");
+    expect(cmdAndArgs).toContain("web_search=live");
+    // Not a Codex key: since 0.178 the CLI exits at launch on it.
+    expect(cmdAndArgs.join(" ")).not.toContain("tools.webSearch");
     expect(options.cwd).toBe("/tmp/project");
   });
 
@@ -595,7 +597,7 @@ describe("launch", () => {
     expect(cmdAndArgs).toContain("--enable");
     expect(cmdAndArgs).toContain("multi_agent");
     expect(cmdAndArgs).toContain("-c");
-    expect(cmdAndArgs).toContain("tools.webSearch=false");
+    expect(cmdAndArgs).toContain("web_search=disabled");
   });
 
   it("spawns codex via sibling node binary to bypass shebang issues", () => {
@@ -1017,6 +1019,8 @@ describe("codex websocket launcher", () => {
     expect(codexCmd).toContain("multi_agent");
     // Questions (request_user_input) in default mode too, blocking like Claude's.
     expect(codexCmd).toContain("features.default_mode_request_user_input=true");
+    // Web search by its real key (tools.webSearch stopped 0.178 at launch).
+    expect(codexCmd).toContain("web_search=live");
     expect(codexCmd).toContain("--listen");
     expect(codexCmd).toContain("ws://127.0.0.1:4500");
 
@@ -1039,6 +1043,38 @@ describe("codex websocket launcher", () => {
       sandbox: "workspace-write",
       networkAccess: true,
     });
+  });
+
+  // A CLI that exits at launch (0.178 refused an unknown -c key) says nothing
+  // about the conversation. Clearing cliSessionId there made the next launch
+  // start an empty thread: the session lost its context to a bad flag.
+  it.each(["ws", "stdio"])("keeps the conversation when Codex exits before initializing (%s)", async (transport) => {
+    process.env.COMPANION_CODEX_TRANSPORT = transport;
+    mockResolveBinary.mockReturnValue("/opt/fake/codex");
+    const failed = vi.fn();
+    companionBus.on("session:init-failed", failed);
+    // The adapter reads JSON-RPC from the proxy in ws mode, from Codex itself in
+    // stdio mode. That stdout ends with the process: the "Transport closed" error.
+    const codex = createPendingCodexWsProxyProc(2301);
+    const proxy = createPendingCodexWsProxyProc(2302);
+    let endStdout!: () => void;
+    const rpc = transport === "ws" ? proxy : codex;
+    rpc.proc.stdout = new ReadableStream<Uint8Array>({
+      start(controller) { endStdout = () => controller.close(); },
+    });
+    mockSpawn.mockReturnValueOnce(codex.proc);
+    if (transport === "ws") mockSpawn.mockReturnValueOnce(proxy.proc);
+
+    launcher.launch({ backendType: "codex", cwd: "/tmp/project" });
+    launcher.setCLISessionId("test-session-id", "thread-keep-me");
+    await new Promise((r) => setTimeout(r, 0));
+    codex.resolveExit(1);
+    endStdout();
+
+    await vi.waitFor(() => expect(failed).toHaveBeenCalled());
+    const session = launcher.getSession("test-session-id")!;
+    expect(session.state).toBe("exited");
+    expect(session.cliSessionId).toBe("thread-keep-me");
   });
 
   it("skips already-claimed ws ports when selecting Codex host listen port", async () => {
