@@ -258,7 +258,14 @@ internal class Lens(private val compact: Boolean = false, private val stock: Boo
     }
 }
 
-internal data class LensControl(val label: String, val selected: Boolean)
+internal data class LensControl(val label: String, val selected: Boolean, val stacked: Boolean = true)
+
+internal enum class ReaderControl(val label: String) {
+    REPLY("Rispondi"), SPEAK("Leggi"), BACK("Indietro"), HISTORY("Messaggi precedenti")
+}
+
+internal fun LensCard.readerActions() = if (history) listOf(ReaderControl.BACK)
+    else listOf(ReaderControl.REPLY, ReaderControl.SPEAK, ReaderControl.BACK)
 
 // Lay out the visible controls in gesture order, keeping the primary selection central.
 internal fun LensCard.controls(): List<LensControl> {
@@ -272,9 +279,9 @@ internal fun LensCard.controls(): List<LensControl> {
         val label = when {
             mode == Lens.Mode.READ && index == 2 -> "Indietro"
             mode == Lens.Mode.LIST && actions.size == 3 && index == 1 ->
-                if (actions[index].startsWith("Rimuovi")) "★ Togli" else "☆ Salva"
+                if (actions[index].startsWith("Rimuovi")) "Togli" else "Salva"
             else -> actions[index]
         }
-        LensControl(label, index == focus)
+        LensControl(label, index == focus, mode in setOf(Lens.Mode.READ, Lens.Mode.DICTATE, Lens.Mode.REVIEW, Lens.Mode.MEDIA))
     }
 }

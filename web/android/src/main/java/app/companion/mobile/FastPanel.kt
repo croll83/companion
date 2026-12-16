@@ -69,16 +69,30 @@ internal fun FlexBoxScope.fastPanel(card: LensCard, panel: DisplayPanel) {
                 color = if (card.styles[i] == LineStyle.QUOTE) TextColor.SECONDARY else TextColor.PRIMARY)
         }
     }
-    // Native buttons have an independent focus cursor. Keep highlight and pinch on the same action.
+    // Inputs owns focus here. Adding click handlers would introduce a second cursor.
     if (card.focus >= 0) flexBox(direction = Direction.ROW, gap = 12, alignment = Alignment.CENTER,
         crossAlignment = Alignment.CENTER, padding = 8) {
-        card.controls().forEach { control ->
-            flexBox(direction = Direction.ROW, alignment = Alignment.CENTER, crossAlignment = Alignment.CENTER,
-                padding = 16, gap = 6, background = FlexBoxBackground.CARD) {
-                if (control.selected) image(bitmap = panel.pointer, sizePreset = ImageSize.ICON)
-                text(control.label, style = if (control.selected) TextStyle.BODY else TextStyle.META,
-                    color = if (control.selected) TextColor.PRIMARY else TextColor.SECONDARY)
+        card.controls().forEach { control -> actionTile(panel, control) }
+    }
+}
+
+private fun FlexBoxScope.actionTile(panel: DisplayPanel, control: LensControl, click: (() -> Unit)? = null) {
+    val stacked = control.stacked
+    val color = if (click != null || control.selected) TextColor.PRIMARY else TextColor.SECONDARY
+    flexBox(direction = if (stacked) Direction.COLUMN else Direction.ROW,
+        alignment = Alignment.CENTER, crossAlignment = Alignment.CENTER, flexGrow = 1f,
+        padding = if (stacked) 20 else 14, gap = if (stacked) 12 else 6,
+        background = FlexBoxBackground.CARD, onClick = click) {
+        if (stacked) {
+            flexBox(direction = Direction.ROW, alignment = Alignment.CENTER) {
+                image(bitmap = panel.actionMark(control), sizePreset = ImageSize.ICON)
             }
+            flexBox(direction = Direction.ROW, alignment = Alignment.CENTER) {
+                text(control.label, style = TextStyle.BODY, color = color)
+            }
+        } else {
+            image(bitmap = panel.actionMark(control), sizePreset = ImageSize.ICON)
+            text(control.label, style = TextStyle.META, color = color)
         }
     }
 }
@@ -104,16 +118,12 @@ internal fun FlexBoxScope.readerPanel(card: LensCard, panel: DisplayPanel, click
         }
     }
     flexBox(direction = Direction.ROW, alignment = Alignment.CENTER, gap = 12, padding = 8) {
-        if (!card.history) {
-            button("Rispondi", style = ButtonStyle.PRIMARY, onClick = { click(ReaderControl.REPLY) })
-            button("Leggi", style = ButtonStyle.SECONDARY, onClick = { click(ReaderControl.SPEAK) })
+        card.readerActions().forEach { action ->
+            actionTile(panel, LensControl(action.label, selected = false)) { click(action) }
         }
-        button("Indietro", style = ButtonStyle.OUTLINE, onClick = { click(ReaderControl.BACK) })
     }
     if (card.hasHistory) flexBox(direction = Direction.ROW, alignment = Alignment.CENTER) {
         button(if (card.history) "Ultimo messaggio" else "Messaggi precedenti",
             style = ButtonStyle.OUTLINE, onClick = { click(ReaderControl.HISTORY) })
     }
 }
-
-internal enum class ReaderControl { REPLY, SPEAK, BACK, HISTORY }

@@ -25,13 +25,35 @@ internal class DisplayPanel(resources: Resources) {
 
     // Only tiny marks travel as bitmaps in the fast layout. DAT lays out the text.
     val smallLogo by lazy { Bitmap.createScaledBitmap(logo, 36, 36, true) }
-    val pointer by lazy {
-        Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888).also {
+    private val actionMarks = mutableMapOf<LensControl, Bitmap>()
+
+    fun actionMark(control: LensControl): Bitmap = actionMarks.getOrPut(control) {
+        val (path, tint) = when (control.label) {
+            "Apri" -> forward to cyan
+            "Rispondi" -> reply to cyan
+            "Leggi" -> volume to mint
+            "Salva" -> star to amber
+            "Togli" -> if (control.stacked) close to coral else star to coral
+            "Fine" -> check to mint
+            "Invia" -> send to mint
+            "Rifai" -> reply to amber
+            "Allega", "Libreria" -> plus to violet
+            "Foto", "Video" -> camera to cyan
+            "Continua" -> mic to cyan
+            "Esci" -> back to violet
+            "Chiudi", "Cancella" -> close to coral
+            else -> back to violet
+        }
+        Bitmap.createBitmap(42, 42, Bitmap.Config.ARGB_8888).also {
             canvas = Canvas(it)
-            brush(cyan)
-            canvas.drawCircle(16f, 16f, 10f, paint)
+            if (control.selected) {
+                brush(tint)
+                canvas.drawCircle(21f, 21f, 21f, paint)
+                glyph(path, 21f, 21f, 29f, Color.BLACK)
+            } else glyph(path, 21f, 21f, 37f, tint)
         }
     }
+
     val sectionMarks by lazy {
         sections.mapValues { (_, mark) ->
             Bitmap.createBitmap(36, 36, Bitmap.Config.ARGB_8888).also {
@@ -313,6 +335,7 @@ internal class DisplayPanel(resources: Resources) {
         private const val plus = "M12 3V21M3 12H21"
         private const val reply = "M10 4L3 11L10 18M3 11H15Q21 11 21 20"
         private const val volume = "M3 9H7L12 5V19L7 15H3ZM16 9Q19 12 16 15M19 5Q25 12 19 19"
+        private const val forward = "M14 5L21 12L14 19M3 12H21"
         private const val back = "M10 5L3 12L10 19M3 12H21"
         private const val send = "M2 10L22 2L14 22L10 14ZM10 14L22 2"
         private const val camera = "M2 7H7L9 4H15L17 7H22V20H2ZM16 13A4 4 0 1 1 8 13A4 4 0 1 1 16 13"
