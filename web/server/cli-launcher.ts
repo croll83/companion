@@ -73,13 +73,13 @@ function callerOf(): string {
 }
 
 /** Whether WebSocket transport is enabled for Codex sessions. */
-function isCodexWsTransportEnabled(): boolean {
+export function isCodexWsTransportEnabled(): boolean {
   const val = (process.env.COMPANION_CODEX_TRANSPORT || "ws").toLowerCase();
   return val === "ws" || val === "websocket";
 }
 
 /** Find a free TCP port in the given range by attempting to listen on each. */
-async function findFreePort(
+export async function findFreePort(
   start = 4500,
   end = 4600,
   isReserved?: (port: number) => boolean,
@@ -130,7 +130,7 @@ function sanitizeSpawnArgsForLog(args: string[]): string {
  * `companion` MCP server receives its own values explicitly. An env profile
  * or request env can still set them on purpose (applied after this).
  */
-const COMPANION_PRIVATE_ENV: Record<string, undefined> = {
+export const COMPANION_PRIVATE_ENV: Record<string, undefined> = {
   COMPANION_AUTH_TOKEN: undefined,
   COMPANION_MCP_TOKEN: undefined,
   COMPANION_SESSION_ID: undefined,
@@ -147,14 +147,14 @@ const COMPANION_PRIVATE_ENV: Record<string, undefined> = {
  */
 const CLAUDE_BUILTIN_SCHEDULING_TOOLS = ["ScheduleWakeup", "CronCreate", "CronDelete", "CronList"];
 
-const CODEX_WS_PROXY_PATH = fileURLToPath(new URL("./codex-ws-proxy.cjs", import.meta.url));
+export const CODEX_WS_PROXY_PATH = fileURLToPath(new URL("./codex-ws-proxy.cjs", import.meta.url));
 
 /**
  * Build the command and environment that start a Codex app-server.
  * Prefers the `node` binary that sits next to the codex launcher (avoids
  * shebang/PATH issues with nvm installs) and puts that directory first on PATH.
  */
-function buildCodexSpawn(
+export function buildCodexSpawn(
   binary: string,
   args: string[],
   env: Record<string, string> | undefined,
@@ -424,6 +424,37 @@ export function codexWebSearchArgs(internetAccess: boolean | undefined): string[
   return ["-c", `web_search=${internetAccess !== false ? "live" : "disabled"}`];
 }
 
+/**
+ * The flags every Codex app-server starts with, whatever the transport.
+ * codex-launch-probe.ts tries these same ones on a CLI that was just updated:
+ * a flag added here is covered by that check.
+ */
+export function codexLaunchFlags(
+  info: Pick<SdkSessionInfo, "agentId">,
+  opts: { internetAccess: boolean | undefined; effort: string | undefined },
+): string[] {
+  return [
+    // Enable Codex multi-agent mode by default (product decision).
+    "--enable", "multi_agent",
+    ...codexQuestionArgs(info),
+    ...codexWebSearchArgs(opts.internetAccess),
+    // Reasoning effort: Codex takes it as launch config (`model_reasoning_effort`),
+    // not as a runtime call — same shape as Claude's `--effort` flag, so a change
+    // means relaunch with thread/resume.
+    ...(opts.effort ? ["-c", `model_reasoning_effort=${opts.effort}`] : []),
+  ];
+}
+
+/** The error a CLI printed before exiting, short enough for the chat; null when there is none. */
+export function codexExitReason(stderr: string): string | null {
+  // eslint-disable-next-line no-control-regex
+  const lines = stderr.replace(/\x1b\[[0-9;]*m/g, "").split("\n").map((l) => l.trim()).filter(Boolean);
+  const start = lines.map((l) => /^(error\b|thread '.*' panicked)/i.test(l)).lastIndexOf(true);
+  if (start < 0) return null;
+  const usage = lines.findIndex((l, n) => n > start && /^usage:/i.test(l));
+  return lines.slice(start, usage < 0 ? undefined : usage).join(" ").replace(/^error:\s*/i, "").slice(0, 400);
+}
+
 export class CliLauncher {
   /** An exit faster than this after `--resume` counts as a failed resume attempt. */
   static readonly RESUME_QUICK_EXIT_MS = 5000;
@@ -444,6 +475,10 @@ export class CliLauncher {
   private recentStderr = new Map<string, string>();
   /** Sidecar Node proxy processes used by Codex WebSocket transport. */
   private codexWsProxies = new Map<string, Subprocess>();
+  /** Relaunches in progress, by session (see relaunch()). */
+  private relaunches = new Map<string, { stopping: boolean; cancelled: boolean; done: Promise<{ ok: boolean; error?: string }> }>();
+  /** Processes told to stop and maybe not gone yet, by session (see stopProcess()). */
+  private stopping = new Map<string, Promise<unknown>>();
   /** Host-mode Codex WS listen ports currently reserved by active sessions. */
   private claimedCodexWsPorts = new Set<number>();
   /**
@@ -763,6 +798,77 @@ export class CliLauncher {
     const info = this.sessions.get(sessionId);
     if (!info) return { ok: false, error: "Session not found" };
 
+    const pending = this.relaunches.get(sessionId);
+    // Two triggers for one session (an automatic relaunch and an effort change)
+    // used to start two Codex on the same thread: the second lost the thread
+    // lock, opened an empty thread a minute later and became the session's
+    // conversation (2026-12-16). While the old process is still stopping, the
+    // second trigger IS the first one: settings are read when the new process
+    // starts. After that, it waits its turn.
+    if (pending?.stopping) {
+      console.log(`[cli-launcher] relaunch() for ${sessionId} joined the one in progress`);
+      pending.cancelled = false;
+      return pending.done;
+    }
+    const entry = { stopping: true, cancelled: false, done: Promise.resolve<{ ok: boolean; error?: string }>({ ok: true }) };
+    this.relaunches.set(sessionId, entry);
+    entry.done = (async () => {
+      try {
+        await pending?.done.catch(() => {});
+        return await this.doRelaunch(sessionId, info, () => {
+          // Closed meanwhile (stopped, archived, deleted): a new process would
+          // have no session, and nothing would ever stop it.
+          if (entry.cancelled || info.archived || this.sessions.get(sessionId) !== info) return false;
+          entry.stopping = false;
+          return true;
+        });
+      } finally {
+        if (this.relaunches.get(sessionId) === entry) this.relaunches.delete(sessionId);
+      }
+    })();
+    return entry.done;
+  }
+
+  /**
+   * Tell a process to stop and wait until it is gone: SIGTERM, then SIGKILL
+   * after the grace period. The wait is also kept in `stopping`, for a relaunch
+   * that comes while it lasts: a Codex that is still shutting down holds the
+   * thread-writer lock, and a new one cannot resume the conversation before
+   * ("thread-store conflict: already has an active writer"; observed
+   * 2026-09-11, when a 2 s grace was not enough).
+   */
+  private stopProcess(sessionId: string, proc: Subprocess, graceMs: number): Promise<void> {
+    const stopped = (async () => {
+      const goneWithin = (ms: number) => Promise.race([
+        proc.exited.then(() => true, () => true),
+        new Promise<false>((r) => setTimeout(() => r(false), ms)),
+      ]);
+      try { proc.kill("SIGTERM"); } catch {}
+      if (await goneWithin(graceMs)) return;
+      console.warn(`[cli-launcher] process of ${sessionId} still alive after ${graceMs}ms — SIGKILL`);
+      try { proc.kill("SIGKILL"); } catch {}
+      await goneWithin(Math.min(2000, graceMs));
+    })();
+    const all = Promise.all([this.stopping.get(sessionId), stopped]);
+    this.stopping.set(sessionId, all);
+    void all.then(() => {
+      if (this.stopping.get(sessionId) === all) this.stopping.delete(sessionId);
+    });
+    return stopped;
+  }
+
+  /** Whether the session now runs on another process than `proc`. */
+  private replaced(sessionId: string, proc: Subprocess): boolean {
+    const now = this.processes.get(sessionId);
+    return !!now && now !== proc;
+  }
+
+  /** Replace the session's process. `mayStart` is asked once the old one is gone. */
+  private async doRelaunch(
+    sessionId: string,
+    info: SdkSessionInfo,
+    mayStart: () => boolean,
+  ): Promise<{ ok: boolean; error?: string }> {
     // Kill old process(es) if still alive.
     // Snapshot both handles first because killing the proxy can trigger the
     // WS session exit handler, which clears `this.processes`.
@@ -779,33 +885,22 @@ export class CliLauncher {
       this.codexWsProxies.delete(sessionId);
     }
     if (oldProc) {
-      // The old process MUST be gone before the new one starts: a Codex
-      // app-server that is still shutting down keeps the thread-writer lock,
-      // so a new app-server resuming the same thread hits "thread-store
-      // conflict: already has an active writer" and the adapter falls back to
-      // a FRESH thread — losing the whole context (observed 2026-09-11: a 2 s
-      // grace was not enough, the old process outlived it as an orphan holding
-      // the lock). Give it a real grace period, then escalate to SIGKILL and
-      // wait for the exit for real.
-      try {
-        oldProc.kill("SIGTERM");
-        const gone = await Promise.race([
-          oldProc.exited.then(() => true),
-          new Promise<false>((r) => setTimeout(() => r(false), CliLauncher.RELAUNCH_GRACE_MS)),
-        ]);
-        if (!gone) {
-          console.warn(`[cli-launcher] relaunch: old process for ${sessionId} still alive after ${CliLauncher.RELAUNCH_GRACE_MS}ms — SIGKILL`);
-          try { oldProc.kill("SIGKILL"); } catch {}
-          await Promise.race([
-            oldProc.exited,
-            new Promise((r) => setTimeout(r, Math.min(2000, CliLauncher.RELAUNCH_GRACE_MS))),
-          ]);
-        }
-      } catch {}
+      await this.stopProcess(sessionId, oldProc, CliLauncher.RELAUNCH_GRACE_MS);
       this.processes.delete(sessionId);
-    } else if (info.pid) {
+    } else if (info.pid && !this.stopping.has(sessionId)) {
       // Process from a previous server instance — kill by PID
       try { process.kill(info.pid, "SIGTERM"); } catch {}
+    }
+    // One this relaunch did not stop itself: an idle-kill still in progress, or
+    // a Codex whose proxy died first.
+    await this.stopping.get(sessionId);
+    // Let a kill() that waited for the same process finish first, with the
+    // archive or delete it belongs to.
+    await new Promise((r) => setTimeout(r, 0));
+    if (!mayStart()) {
+      info.state = "exited";
+      this.persistState();
+      return { ok: false };
     }
 
     // Release any Codex port claim before picking a new one.
@@ -816,7 +911,7 @@ export class CliLauncher {
     const runtimeEnv = this.resolveSpawnEnv(sessionId, info);
 
     if (info.backendType === "codex") {
-      this.spawnCodex(sessionId, info, {
+      await this.spawnCodex(sessionId, info, {
         model: info.model,
         // Codex takes effort only at spawn: without it every relaunch (an
         // effort change from the session toolbar included) ran at the model's
@@ -1400,10 +1495,10 @@ export class CliLauncher {
     return options.effort && isValidCodexEffort(options.model, options.effort) ? options.effort : undefined;
   }
 
-  private spawnCodex(sessionId: string, info: SdkSessionInfo, options: LaunchOptions): void {
+  private spawnCodex(sessionId: string, info: SdkSessionInfo, options: LaunchOptions): Promise<void> | void {
     const useWs = isCodexWsTransportEnabled();
     if (useWs) {
-      this.spawnCodexWs(sessionId, info, options);
+      return this.spawnCodexWs(sessionId, info, options);
     } else {
       this.spawnCodexStdio(sessionId, info, options);
     }
@@ -1450,15 +1545,8 @@ export class CliLauncher {
     const listenAddr = `ws://127.0.0.1:${codexPort}`;
 
     const args: string[] = ["app-server", "--listen", listenAddr];
-    // Enable Codex multi-agent mode by default (product decision).
-    args.push("--enable", "multi_agent");
-    args.push(...codexQuestionArgs(info));
-    args.push(...codexWebSearchArgs(options.codexInternetAccess));
-    // Reasoning effort: Codex takes it as launch config (`model_reasoning_effort`),
-    // not as a runtime call — same shape as Claude's `--effort` flag, so a change
-    // means relaunch with thread/resume. Levels are per-model, hence the check.
     const effort = this.codexLaunchEffort(options);
-    if (effort) args.push("-c", `model_reasoning_effort=${effort}`);
+    args.push(...codexLaunchFlags(info, { internetAccess: options.codexInternetAccess, effort }));
     const codexHome = resolveCompanionCodexSessionHome(
       sessionId,
       options.codexHome,
@@ -1485,7 +1573,8 @@ export class CliLauncher {
     this.processes.set(sessionId, proc);
 
     // Pipe stdout/stderr for debugging (JSON-RPC goes over WebSocket now)
-    this.pipeOutput(sessionId, proc);
+    if (proc.stdout && typeof proc.stdout !== "number") this.pipeStream(sessionId, proc.stdout, "stdout");
+    const exitReason = this.watchCodexStderr(sessionId, proc);
 
     // Store WS metadata
     const wsUrl = `ws://127.0.0.1:${codexPort}`;
@@ -1529,6 +1618,8 @@ export class CliLauncher {
       systemPrompt: options.systemPrompt,
       extraWritableRoots: writableRoots,
       effort,
+      exitReason,
+      agentRunStart: !!info.agentId && !info.cliSessionId,
       killProcess: async () => {
         try {
           proxyProc.kill("SIGTERM");
@@ -1546,8 +1637,10 @@ export class CliLauncher {
     // Handle init errors
     adapter.onInitError((error) => {
       console.error(`[cli-launcher] Codex WS session ${sessionId} init failed: ${error}`);
-      companionBus.emit("session:init-failed", { sessionId, error });
       try { proxyProc.kill("SIGTERM"); } catch {}
+      // The session may already run on a newer process: leave its record alone.
+      if (this.replaced(sessionId, proc)) return;
+      companionBus.emit("session:init-failed", { sessionId, error });
       this.codexWsProxies.delete(sessionId);
       const session = this.sessions.get(sessionId);
       if (session) {
@@ -1583,10 +1676,12 @@ export class CliLauncher {
       // Note: The SIGTERM will cause the sibling to exit, which fires its own
       // exit handler, but the `exitHandled` guard above ensures it's a no-op.
       if (source === "proxy") {
-        try { proc.kill("SIGTERM"); } catch {}
+        // Codex may take seconds to go: a relaunch has to wait for it.
+        void this.stopProcess(sessionId, proc, CliLauncher.RELAUNCH_GRACE_MS);
       } else {
         try { proxyProc.kill("SIGTERM"); } catch {}
       }
+      if (this.replaced(sessionId, proc)) return;
 
       const session = this.sessions.get(sessionId);
       if (session) {
@@ -1630,15 +1725,8 @@ export class CliLauncher {
     }
 
     const args: string[] = ["app-server"];
-    // Enable Codex multi-agent mode by default (product decision).
-    args.push("--enable", "multi_agent");
-    args.push(...codexQuestionArgs(info));
-    args.push(...codexWebSearchArgs(options.codexInternetAccess));
-    // Reasoning effort: Codex takes it as launch config (`model_reasoning_effort`),
-    // not as a runtime call — same shape as Claude's `--effort` flag, so a change
-    // means relaunch with thread/resume. Levels are per-model, hence the check.
     const effort = this.codexLaunchEffort(options);
-    if (effort) args.push("-c", `model_reasoning_effort=${effort}`);
+    args.push(...codexLaunchFlags(info, { internetAccess: options.codexInternetAccess, effort }));
     const codexHome = resolveCompanionCodexSessionHome(
       sessionId,
       options.codexHome,
@@ -1665,10 +1753,7 @@ export class CliLauncher {
     this.processes.set(sessionId, proc);
 
     // Pipe stderr for debugging (stdout is used for JSON-RPC)
-    const stderr = proc.stderr;
-    if (stderr && typeof stderr !== "number") {
-      this.pipeStream(sessionId, stderr, "stderr");
-    }
+    const exitReason = this.watchCodexStderr(sessionId, proc);
 
     // Create the CodexAdapter which handles JSON-RPC and message translation
     // Pass the raw permission mode — the adapter maps it to Codex's approval policy
@@ -1684,11 +1769,17 @@ export class CliLauncher {
       systemPrompt: options.systemPrompt,
       extraWritableRoots: writableRoots,
       effort,
+      exitReason,
+      agentRunStart: !!info.agentId && !info.cliSessionId,
     });
 
     // Handle init errors — mark session as exited so UI shows failure.
     adapter.onInitError((error) => {
       console.error(`[cli-launcher] Codex session ${sessionId} init failed: ${error}`);
+      // Codex itself may be fine (a conversation it could not reopen): stop it,
+      // so that its exit ends the session as in the WebSocket launch.
+      void this.stopProcess(sessionId, proc, CliLauncher.RELAUNCH_GRACE_MS);
+      if (this.replaced(sessionId, proc)) return;
       companionBus.emit("session:init-failed", { sessionId, error });
       const session = this.sessions.get(sessionId);
       if (session) {
@@ -1708,6 +1799,7 @@ export class CliLauncher {
     // Monitor process exit
     proc.exited.then((exitCode) => {
       console.log(`[cli-launcher] Codex session ${sessionId} exited (code=${exitCode})`);
+      if (this.replaced(sessionId, proc)) return;
       const session = this.sessions.get(sessionId);
       if (session) {
         session.state = "exited";
@@ -1752,6 +1844,9 @@ export class CliLauncher {
     // Attribution: SIGTERMs used to be unlogged, making mid-turn kills
     // untraceable (see the 2026-09-02 lost-answer forensics).
     console.log(`[cli-launcher] kill() requested for ${sessionId} — by: ${callerOf()}`);
+    // A relaunch that has not started the new process yet must not start it.
+    const relaunch = this.relaunches.get(sessionId);
+    if (relaunch?.stopping) relaunch.cancelled = true;
     const proxy = this.codexWsProxies.get(sessionId);
     if (proxy) {
       try { proxy.kill("SIGTERM"); } catch {}
@@ -1759,20 +1854,18 @@ export class CliLauncher {
     }
 
     const proc = this.processes.get(sessionId);
-    if (!proc) return !!proxy;
-
-    proc.kill("SIGTERM");
+    if (!proc) {
+      // Its proxy went first, or a relaunch is stopping it.
+      const stopping = this.stopping.get(sessionId);
+      await stopping;
+      return !!proxy || !!stopping;
+    }
 
     // Wait up to 5s for graceful exit, then force kill
-    const exited = await Promise.race([
-      proc.exited.then(() => true),
-      new Promise<false>((resolve) => setTimeout(() => resolve(false), 5_000)),
-    ]);
+    await this.stopProcess(sessionId, proc, 5_000);
 
-    if (!exited) {
-      console.log(`[cli-launcher] Force-killing session ${sessionId}`);
-      proc.kill("SIGKILL");
-    }
+    // Relaunched while the old process was stopping: the record is the new one's.
+    if (this.replaced(sessionId, proc)) return true;
 
     const session = this.sessions.get(sessionId);
     if (session) {
@@ -1959,6 +2052,27 @@ export class CliLauncher {
     } catch {
       // stream closed
     }
+  }
+
+  /**
+   * Log a Codex process's stderr and keep its tail. The returned function says
+   * why that process exited by itself (its error line, or its exit code), or
+   * null when it did not: what "Transport closed" alone never told.
+   */
+  private watchCodexStderr(sessionId: string, proc: Subprocess): () => Promise<string | null> {
+    let tail = "";
+    const stderr = proc.stderr;
+    const drained = stderr && typeof stderr !== "number"
+      ? this.pipeStream(sessionId, stderr, "stderr", (text) => { tail = (tail + text).slice(-4096); })
+      : Promise.resolve();
+    const within = <T>(p: Promise<T>, ms: number) => Promise.race([p, new Promise<undefined>((r) => setTimeout(() => r(undefined), ms))]);
+    return async () => {
+      const code = await within(proc.exited.catch(() => undefined), 1000);
+      // Still running, or stopped by a signal (by us: its proxy went first).
+      if (typeof code !== "number" || code <= 0 || code >= 128) return null;
+      await within(drained, 500);
+      return codexExitReason(tail) ?? `codex exited with code ${code}`;
+    };
   }
 
   private pipeOutput(sessionId: string, proc: Subprocess, opts?: { skipStdout?: boolean }): void {

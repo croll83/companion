@@ -61,7 +61,8 @@ export function CodexCliSettings() {
       <p className="text-sm font-medium">Codex CLI</p>
       <p className="text-xs text-cc-muted">
         Companion runs the Codex CLI without its terminal UI, so it never updates itself, and Codex only offers the models its version
-        supports. Companion checks every day and updates it (new sessions use the new version; running ones keep theirs).
+        supports. Companion checks every day and updates it (new sessions use the new version; running ones keep theirs). If the new
+        version does not start with Companion, it goes back to the previous one.
       </p>
       <p className="text-xs">
         Installed: <span className="font-mono-code">{view.installed ?? "not found"}</span>
@@ -97,8 +98,10 @@ export function CodexCliSettings() {
       {view.lastUpdate && (
         <p className={`text-xs ${view.lastUpdate.ok ? "text-cc-muted" : "text-cc-error"}`}>
           {view.lastUpdate.ok
-            ? `Updated ${view.lastUpdate.from ?? "?"} → ${view.lastUpdate.to ?? "?"} on ${when(view.lastUpdate.at)}.`
-            : `Update failed on ${when(view.lastUpdate.at)}: ${view.lastUpdate.error ?? "unknown error"}`}
+            ? `Updated ${view.lastUpdate.from ?? "?"} → ${view.lastUpdate.to ?? "?"} on ${when(view.lastUpdate.at)}.${view.lastUpdate.error ? ` Its start check failed: ${view.lastUpdate.error}` : ""}`
+            : view.lastUpdate.refused
+              ? `${view.lastUpdate.refused} did not start with Companion on ${when(view.lastUpdate.at)}: it went back to ${view.lastUpdate.to ?? "?"}. Codex said: ${view.lastUpdate.error ?? "nothing"}`
+              : `Update failed on ${when(view.lastUpdate.at)}: ${view.lastUpdate.error ?? "unknown error"}`}
         </p>
       )}
       {error && <p role="alert" className="text-xs text-cc-error whitespace-pre-wrap">{error}</p>}

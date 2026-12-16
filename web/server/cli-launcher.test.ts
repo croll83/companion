@@ -104,7 +104,7 @@ vi.mock("node:fs", async (importOriginal) => {
 // ─── Imports (after mocks) ───────────────────────────────────────────────────
 
 import { SessionStore } from "./session-store.js";
-import { CliLauncher, codexQuestionArgs } from "./cli-launcher.js";
+import { CliLauncher, codexExitReason, codexQuestionArgs } from "./cli-launcher.js";
 import { companionBus } from "./event-bus.js";
 
 // ─── Bun.spawn mock ─────────────────────────────────────────────────────────
@@ -1237,6 +1237,174 @@ describe("codex websocket launcher", () => {
     await launcher.relaunch("test-session-id");
     expect(codexProc1.kill).toHaveBeenCalledWith("SIGTERM");
     expect(codexProc1.kill).not.toHaveBeenCalledWith("SIGKILL");
+  });
+
+  /** A Codex + proxy pair whose Codex takes `stopMs` to go after SIGTERM, like one flushing its thread. */
+  function slowCodex(pid: number, stopMs: number) {
+    let resolveCodex!: (code: number) => void;
+    const state = { alive: true };
+    const codex = {
+      pid,
+      kill: vi.fn(() => { setTimeout(() => { state.alive = false; resolveCodex(0); }, stopMs); }),
+      exited: new Promise<number>((r) => { resolveCodex = r; }),
+      stdout: null,
+      stderr: null,
+    };
+    const proxy = createPendingCodexWsProxyProc(pid + 1);
+    proxy.proc.kill.mockImplementation(() => proxy.resolveExit(0));
+    return { codex, proxy, state };
+  }
+
+  // 2026-12-16: a message queued while Codex was starting armed an automatic
+  // relaunch, the user changed the effort meanwhile, and both relaunches ran.
+  // Two Codex on one thread: the loser moved the session to an empty thread.
+  it("starts one Codex, with the latest settings, when two relaunches overlap", async () => {
+    process.env.COMPANION_CODEX_TRANSPORT = "ws";
+    process.env.COMPANION_RELAUNCH_GRACE_MS = "1000";
+    mockResolveBinary.mockReturnValue("/opt/fake/codex");
+    const old = slowCodex(3301, 60);
+    mockSpawn
+      .mockReturnValueOnce(old.codex as any)
+      .mockReturnValueOnce(old.proxy.proc as any)
+      .mockImplementationOnce(() => { expect(old.state.alive).toBe(false); return createMockProc(3303) as any; })
+      .mockReturnValueOnce(createPendingCodexWsProxyProc(3304).proc as any);
+    launcher.launch({ backendType: "codex", cwd: "/tmp/project", codexInternetAccess: true });
+    await new Promise((r) => setTimeout(r, 0));
+
+    const first = launcher.relaunch("test-session-id");
+    await new Promise((r) => setTimeout(r, 20)); // the proxy is gone, Codex is not
+    launcher.getSession("test-session-id")!.codexInternetAccess = false;
+    const second = launcher.relaunch("test-session-id");
+    expect(await Promise.all([first, second])).toEqual([{ ok: true }, { ok: true }]);
+
+    expect(mockSpawn).toHaveBeenCalledTimes(4);
+    expect(mockSpawn.mock.calls[2][0]).toContain("web_search=disabled");
+    expect(launcher.getSession("test-session-id")!.state).toBe("connected");
+  });
+
+  it("a relaunch after the first one is done replaces it again", async () => {
+    process.env.COMPANION_CODEX_TRANSPORT = "ws";
+    mockResolveBinary.mockReturnValue("/opt/fake/codex");
+    for (const pid of [3401, 3411, 3421]) {
+      const { codex, proxy } = slowCodex(pid, 0);
+      mockSpawn.mockReturnValueOnce(codex as any).mockReturnValueOnce(proxy.proc as any);
+    }
+    launcher.launch({ backendType: "codex", cwd: "/tmp/project" });
+    await new Promise((r) => setTimeout(r, 0));
+    await launcher.relaunch("test-session-id");
+    await launcher.relaunch("test-session-id");
+    expect(mockSpawn).toHaveBeenCalledTimes(6);
+  });
+
+  // Same lock, other way in: coming back to a session whose idle-kill is still
+  // waiting for Codex to go. The new one must wait, and the end of the kill
+  // must not mark the new process as exited or forget it.
+  it("a relaunch during kill() waits for the old Codex and keeps the new one", async () => {
+    process.env.COMPANION_CODEX_TRANSPORT = "ws";
+    mockResolveBinary.mockReturnValue("/opt/fake/codex");
+    const old = slowCodex(3501, 60);
+    const fresh = slowCodex(3511, 0);
+    mockSpawn
+      .mockReturnValueOnce(old.codex as any)
+      .mockReturnValueOnce(old.proxy.proc as any)
+      .mockImplementationOnce(() => { expect(old.state.alive).toBe(false); return fresh.codex as any; })
+      .mockReturnValueOnce(fresh.proxy.proc as any);
+    launcher.launch({ backendType: "codex", cwd: "/tmp/project" });
+    await new Promise((r) => setTimeout(r, 0));
+
+    const killed = launcher.kill("test-session-id");
+    await new Promise((r) => setTimeout(r, 10));
+    await launcher.relaunch("test-session-id");
+    expect(await killed).toBe(true);
+    await new Promise((r) => setTimeout(r, 10));
+
+    expect(mockSpawn).toHaveBeenCalledTimes(4);
+    const session = launcher.getSession("test-session-id")!;
+    expect(session).toMatchObject({ state: "connected", pid: 3511 });
+    // Still known: a later kill reaches it.
+    await launcher.kill("test-session-id");
+    expect(fresh.codex.kill).toHaveBeenCalled();
+  });
+
+  // The new process would have no session: nothing would ever stop it, and it
+  // would keep the conversation locked.
+  it.each(["ws", "stdio"])("starts nothing when the session is closed while it relaunches (%s)", async (transport) => {
+    process.env.COMPANION_CODEX_TRANSPORT = transport;
+    process.env.COMPANION_RELAUNCH_GRACE_MS = "1000";
+    mockResolveBinary.mockReturnValue("/opt/fake/codex");
+    const spawnsPerLaunch = transport === "ws" ? 2 : 1;
+    for (const close of ["kill", "delete", "archive"]) {
+      mockSpawn.mockClear();
+      const { codex, proxy } = slowCodex(3701, 40);
+      if (transport === "stdio") Object.assign(codex, { stdin: new WritableStream(), stdout: new ReadableStream() });
+      mockSpawn.mockReturnValueOnce(codex as any);
+      if (transport === "ws") mockSpawn.mockReturnValueOnce(proxy.proc as any);
+      launcher.launch({ backendType: "codex", cwd: "/tmp/project" });
+      await new Promise((r) => setTimeout(r, 0));
+      const info = launcher.getSession("test-session-id")!;
+
+      const relaunched = launcher.relaunch("test-session-id");
+      await new Promise((r) => setTimeout(r, 10));
+      expect(await launcher.kill("test-session-id")).toBe(true);
+      if (close === "delete") launcher.removeSession("test-session-id");
+      if (close === "archive") launcher.setArchived("test-session-id", true);
+      expect(await relaunched, close).toEqual({ ok: false });
+      expect(info.state).toBe("exited");
+      expect(mockSpawn, close).toHaveBeenCalledTimes(spawnsPerLaunch);
+    }
+  });
+
+  it("starts nothing when a relaunch arrives while the session is being archived", async () => {
+    process.env.COMPANION_CODEX_TRANSPORT = "ws";
+    mockResolveBinary.mockReturnValue("/opt/fake/codex");
+    const { codex, proxy } = slowCodex(3801, 40);
+    mockSpawn.mockReturnValueOnce(codex as any).mockReturnValueOnce(proxy.proc as any);
+    launcher.launch({ backendType: "codex", cwd: "/tmp/project" });
+    await new Promise((r) => setTimeout(r, 0));
+    const archived = launcher.kill("test-session-id").then(() => launcher.setArchived("test-session-id", true));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(await launcher.relaunch("test-session-id")).toEqual({ ok: false });
+    await archived;
+    expect(mockSpawn).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops a stdio Codex whose initialization failed, so its exit ends the session", async () => {
+    mockResolveBinary.mockReturnValue("/opt/fake/codex");
+    const created = vi.fn();
+    companionBus.on("backend:codex-adapter-created", created);
+    const exited = vi.fn();
+    companionBus.on("session:exited", exited);
+    const codex = createPendingCodexWsProxyProc(3901);
+    codex.proc.kill.mockImplementation(() => codex.resolveExit(143));
+    mockSpawn.mockReturnValueOnce(codex.proc);
+    launcher.launch({ backendType: "codex", cwd: "/tmp/project" });
+    for (const cb of created.mock.lastCall![0].adapter.initErrorCbs) cb("locked");
+    await vi.waitFor(() => expect(exited).toHaveBeenCalledWith({ sessionId: "test-session-id", exitCode: 143 }));
+  });
+
+  it("tells the adapter why Codex exited by itself, and nothing when it was stopped", async () => {
+    process.env.COMPANION_CODEX_TRANSPORT = "ws";
+    mockResolveBinary.mockReturnValue("/opt/fake/codex");
+    const created = vi.fn();
+    companionBus.on("backend:codex-adapter-created", created);
+    const reasonFor = async (code: number, stderr: string) => {
+      const codex = createPendingCodexWsProxyProc(3601);
+      codex.proc.stderr = new Response(stderr).body as ReadableStream<Uint8Array<ArrayBuffer>>;
+      codex.resolveExit(code);
+      mockSpawn.mockReturnValueOnce(codex.proc).mockReturnValueOnce(createPendingCodexWsProxyProc(3602).proc);
+      launcher.launch({ backendType: "codex", cwd: "/tmp/project" });
+      await new Promise((r) => setTimeout(r, 0));
+      return created.mock.lastCall![0].adapter.options.exitReason();
+    };
+    expect(await reasonFor(1, "\u001b[31mError:\u001b[0m unknown configuration field `x`\n")).toBe("unknown configuration field `x`");
+    expect(await reasonFor(101, "codex app-server (WebSockets)\n")).toBe("codex exited with code 101");
+    expect(await reasonFor(143, "Error: whatever\n")).toBeNull();
+  });
+
+  it("finds the error in what Codex printed", () => {
+    expect(codexExitReason("banner\nerror: unexpected argument '--x' found\n\nUsage: codex app-server\n\nFor more information\n")).toBe("unexpected argument '--x' found");
+    expect(codexExitReason("thread 'main' panicked at src/main.rs:1:\nboom\n")).toContain("boom");
+    expect(codexExitReason("2026-12-16T00:00:00Z ERROR codex_core: noise\n")).toBeNull();
   });
 
   it("kill() returns true and kills the proxy when only a ws proxy remains", async () => {

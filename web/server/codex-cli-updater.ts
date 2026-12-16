@@ -16,16 +16,24 @@
  * (codex-protocol-runtime.ts), so its new methods are known at once and the
  * settings can list what Companion does not use yet.
  *
+ * Before that the new CLI is started once the way a session is
+ * (codex-launch-probe.ts): 0.178 refused a flag Companion passed, and the
+ * automatic update stopped every Codex session. If it does not start, the
+ * previous version (still on disk) is selected again and that version is not
+ * installed automatically any more by this Companion version.
+ *
  * State (auto-update switch, last check, last update) is in
  * COMPANION_HOME/codex-cli.json.
  */
 import { execFile, type ExecFileOptions } from "node:child_process";
-import { readFileSync, realpathSync, writeFileSync, mkdirSync } from "node:fs";
+import { readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { COMPANION_HOME } from "./paths.js";
 import { getEnrichedPath, resolveBinary } from "./path-resolver.js";
 import { compareVersions, runningCodexVersion } from "./codex-models.js";
+import { probeCodexLaunch } from "./codex-launch-probe.js";
+import { getCurrentVersion } from "./update-checker.js";
 import { codexProtocolNews, loadCodexProtocol, type CodexProtocolNews } from "./codex-protocol-runtime.js";
 
 /** Resolved at call time: tests replace node:child_process without execFile. */
@@ -41,13 +49,18 @@ export interface CodexCliUpdate {
   from: string | null;
   to: string | null;
   ok: boolean;
+  /** Why it failed; with `ok`, why the start check of the new version failed. */
   error?: string;
+  /** The new version did not start with Companion's flags: `from` is in use again. */
+  refused?: string;
 }
 
 export interface CodexCliState {
   autoUpdate: boolean;
   lastCheck?: { at: number; latest: string | null; error?: string };
   lastUpdate?: CodexCliUpdate;
+  /** A version that does not start with this Companion version: the daily check skips it. */
+  refused?: { version: string; companion: string };
 }
 
 export interface CodexCliView {
@@ -104,6 +117,8 @@ export interface CodexCliDeps {
   version?: () => string | null;
   /** Runs `codex update`; throws with the output on failure. */
   runUpdate?: (bin: string) => Promise<void>;
+  /** Why a CLI does not start as Companion starts it, or null (default: codex-launch-probe). */
+  probe?: (bin: string) => Promise<string | null>;
   /** Reads the protocol of a CLI version (default: codex-protocol-runtime). */
   loadProtocol?: (version: string | null) => Promise<unknown>;
 }
@@ -111,6 +126,30 @@ export interface CodexCliDeps {
 const runUpdateWithCli = async (bin: string) => {
   await run(bin, ["update"], { timeout: UPDATE_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, PATH: getEnrichedPath() } });
 };
+
+/**
+ * The link that selects the standalone version (`standalone/current`), with
+ * what it points at; null when the install is not laid out that way.
+ */
+function selectedRelease(bin: string): { link: string; target: string; bin: string } | null {
+  try {
+    const real = realpathSync(bin);
+    const root = /^(.*[\\/]packages[\\/]standalone)[\\/]releases[\\/]/.exec(real)?.[1];
+    if (!root) return null;
+    const link = join(root, "current");
+    return { link, target: readlinkSync(link), bin: real };
+  } catch {
+    return null;
+  }
+}
+
+/** Point the link back, in one step: there is no moment without a Codex. */
+function selectRelease(link: string, target: string): void {
+  const next = `${link}.companion`;
+  rmSync(next, { force: true });
+  symlinkSync(target, next);
+  renameSync(next, link);
+}
 
 let instance: CodexCliUpdater | undefined;
 export function setCodexCliUpdater(u: CodexCliUpdater | undefined): void {
@@ -126,6 +165,7 @@ export class CodexCliUpdater {
   private binary: () => string | null;
   private version: () => string | null;
   private runUpdate: (bin: string) => Promise<void>;
+  private probe: (bin: string) => Promise<string | null>;
   private loadProtocol: (version: string | null) => Promise<unknown>;
   private checking = false;
   private updating = false;
@@ -137,6 +177,7 @@ export class CodexCliUpdater {
     this.binary = deps.binary ?? (() => resolveBinary("codex"));
     this.version = deps.version ?? runningCodexVersion;
     this.runUpdate = deps.runUpdate ?? runUpdateWithCli;
+    this.probe = deps.probe ?? ((bin) => probeCodexLaunch(bin));
     this.loadProtocol = deps.loadProtocol ?? ((v) => loadCodexProtocol(v));
   }
 
@@ -207,11 +248,29 @@ export class CodexCliUpdater {
       this.checking = false;
     }
     const view = this.view();
+    const { refused } = readCodexCliState();
+    if (refused && refused.version === view.latest && refused.companion === getCurrentVersion()) return view;
     if (opts.autoUpdate && view.autoUpdate && view.updateAvailable && view.canUpdate) return this.update();
     return view;
   }
 
-  /** Run `codex update` (standalone installs), record the outcome, read the new protocol. */
+  /**
+   * Start the CLI just installed as a session would be. If it does not start
+   * and the previous one does, go back to the previous one. If neither does,
+   * the check proves nothing about the update: keep it, and say so.
+   */
+  private async startCheck(bin: string, previous: ReturnType<typeof selectedRelease>): Promise<{ why: string; wentBack: boolean } | null> {
+    const why = await this.probe(bin);
+    if (!why) return null;
+    if (!previous || (await this.probe(previous.bin))) return { why, wentBack: false };
+    selectRelease(previous.link, previous.target);
+    return { why, wentBack: true };
+  }
+
+  /**
+   * Run `codex update` (standalone installs), check that the new CLI starts
+   * (else go back), record the outcome, read the new protocol.
+   */
   async update(): Promise<CodexCliView> {
     if (this.updating) return this.view();
     const bin = this.binary();
@@ -220,23 +279,41 @@ export class CodexCliUpdater {
     }
     this.updating = true;
     const from = this.version();
+    const previous = selectedRelease(bin);
+    let refused: CodexCliState["refused"];
     const record: CodexCliUpdate = { at: this.now(), from, to: from, ok: false };
     try {
-      await this.runUpdate(bin);
+      // The installer selects the new version first and can still fail after
+      // that: check whatever is selected now, whichever way it ended.
+      let updateError: unknown;
+      await this.runUpdate(bin).catch((err: unknown) => { updateError = err ?? new Error("codex update failed"); });
       const to = this.version();
       record.to = to;
       record.ok = !!to && (!from || compareVersions(to, from) >= 0);
       if (!record.ok) record.error = to ? `codex update ran but the version went from ${from} to ${to}` : "codex update ran but the version cannot be read";
-      await this.loadProtocol(to).catch(() => {});
-      console.log(`[codex-cli] updated ${from} -> ${to}`);
+      const failed = to !== from ? await this.startCheck(bin, previous) : null;
+      if (failed) record.error = failed.why;
+      if (failed?.wentBack) {
+        const version = to ?? readCodexCliState().lastCheck?.latest ?? "unknown";
+        refused = { version, companion: getCurrentVersion() };
+        Object.assign(record, { to: this.version(), ok: false, refused: version });
+        console.warn(`[codex-cli] ${version} does not start with Companion's flags, back to ${record.to}: ${failed.why}`);
+      } else if (updateError) {
+        throw updateError;
+      } else {
+        if (failed) console.warn(`[codex-cli] ${to} kept, but its start check failed: ${failed.why}`);
+        console.log(`[codex-cli] updated ${from} -> ${to}`);
+      }
+      await this.loadProtocol(record.to).catch(() => {});
     } catch (err) {
+      record.ok = false;
       const e = err as { message?: string; stderr?: string; stdout?: string };
       record.error = (e.stderr || e.stdout || e.message || String(err)).toString().trim().slice(-500);
       console.warn(`[codex-cli] update from ${from} failed:`, record.error);
     } finally {
       this.updating = false;
     }
-    saveState({ ...readCodexCliState(), lastUpdate: record });
+    saveState({ ...readCodexCliState(), lastUpdate: record, ...(refused || record.ok ? { refused } : {}) });
     return this.view();
   }
 }

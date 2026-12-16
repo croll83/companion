@@ -480,6 +480,8 @@ export interface CodexCliUpdateRecord {
   to: string | null;
   ok: boolean;
   error?: string;
+  /** Version that did not start with Companion's flags; `from` was put back. */
+  refused?: string;
 }
 
 export interface CodexCliView {

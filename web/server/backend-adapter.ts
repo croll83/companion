@@ -38,8 +38,8 @@ export interface IBackendAdapter {
   /** Register callback for transport disconnection. */
   onDisconnect(cb: () => void): void;
 
-  /** Register callback for initialization errors. */
-  onInitError?(cb: (error: string) => void): void;
+  /** Register callback for initialization errors, with the user messages accepted but never sent. */
+  onInitError?(cb: (error: string, undelivered?: BrowserOutgoingMessage[]) => void): void;
 
   // ── Optional capabilities (not all backends support these) ──
 

@@ -15,7 +15,24 @@ interface Notice {
 /** What to tell the user about the Codex CLI, if anything. */
 export function codexCliNotice(view: CodexCliView): Notice | null {
   const u = view.lastUpdate;
-  if (u && !u.ok) {
+  if (u?.refused && view.installed === u.refused) {
+    // Put back by hand (`codex update` in a terminal).
+    return {
+      id: `refused-installed:${u.at}`,
+      tone: "warning",
+      title: `Codex CLI ${u.refused} did not start with Companion`,
+      text: `It is installed again, so Codex sessions may not start. Codex said: ${u.error ?? "nothing"}`,
+    };
+  }
+  if (u?.refused && view.installed === u.to && (!view.latest || view.latest === u.refused)) {
+    return {
+      id: `refused:${u.at}`,
+      tone: "warning",
+      title: `Codex CLI ${u.refused} does not start with Companion`,
+      text: `Companion went back to ${u.to ?? u.from ?? "the previous version"}: Codex sessions keep working. Codex said: ${u.error ?? "nothing"}`,
+    };
+  }
+  if (u && !u.ok && !u.refused) {
     return { id: `failed:${u.at}`, tone: "warning", title: "Codex CLI update failed", text: `${u.error ?? "Unknown error"}. Run ${view.manualCommand} by hand.` };
   }
   if (view.updateAvailable && (!view.canUpdate || !view.autoUpdate)) {
@@ -30,9 +47,9 @@ export function codexCliNotice(view: CodexCliView): Notice | null {
     const news = view.news && view.news.version === u.to ? view.news.notifications.length + view.news.requests.length + view.news.clientRequests.length : 0;
     return {
       id: `updated:${u.at}`,
-      tone: "info",
+      tone: u.error ? "warning" : "info",
       title: `Codex CLI updated to ${u.to}`,
-      text: `From ${u.from ?? "?"}. New Codex sessions use it; running ones keep their version until they restart.${news ? ` It offers ${news} new protocol methods Companion does not use yet (Settings → Updates).` : ""}`,
+      text: `${u.error ? `Its start check failed, so Codex sessions may not start: ${u.error} ` : ""}From ${u.from ?? "?"}. New Codex sessions use it; running ones keep their version until they restart.${news ? ` It offers ${news} new protocol methods Companion does not use yet (Settings → Updates).` : ""}`,
     };
   }
   return null;

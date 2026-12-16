@@ -507,6 +507,8 @@ export class WsBridge {
 
     // ── onBrowserMessage — messages from backend → browsers ──────────────
     adapter.onBrowserMessage((msg) => {
+      // The end of a process that was replaced is not an error of this session.
+      if (msg.type === "error" && session.backendAdapter && session.backendAdapter !== adapter) return;
       // Track activity for idle detection
       session.lastCliActivityTs = Date.now();
       noteWorkFromCliMessage(session, msg);
@@ -746,6 +748,12 @@ export class WsBridge {
 
     // ── onSessionMeta — metadata updates (CLI session ID, model, cwd) ────
     adapter.onSessionMeta((meta) => {
+      // A replaced adapter that finishes initializing late must not point the
+      // session at its own thread (2026-12-16: an orphan Codex did).
+      if (session.backendAdapter && session.backendAdapter !== adapter) {
+        log.warn("ws-bridge", "Ignoring session metadata from a replaced adapter", { sessionId, cliSessionId: meta.cliSessionId });
+        return;
+      }
       if (meta.cliSessionId) {
         companionBus.emit("session:cli-id-received", { sessionId: session.id, cliSessionId: meta.cliSessionId });
       }
@@ -814,8 +822,18 @@ export class WsBridge {
     });
 
     // ── onInitError (optional) ───────────────────────────────────────────
-    adapter.onInitError?.((error) => {
-      log.error("ws-bridge", "Backend init error", { sessionId, error });
+    adapter.onInitError?.((error, undelivered = []) => {
+      const current = session.backendAdapter;
+      const replaced = !!current && current !== adapter;
+      log.error("ws-bridge", "Backend init error", { sessionId, error, replaced, undelivered: undelivered.length });
+      // A message accepted by a launch that failed waits for the next one: a
+      // wake-up or a Telegram message has nobody to send it again.
+      if (undelivered.length > 0) {
+        session.pendingMessages.unshift(...undelivered.map((m) => JSON.stringify(m)));
+        if (replaced && current.isConnected()) this.flushQueuedBrowserMessages(session, current, "replaced_adapter_failed");
+        this.persistSession(session);
+      }
+      if (replaced) return;
       this.broadcastToBrowsers(session, { type: "error", message: error });
     });
 

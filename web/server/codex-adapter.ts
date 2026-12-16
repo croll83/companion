@@ -33,6 +33,14 @@ class CodexThreadLockConflict extends Error {
   constructor(message: string) { super(message); this.name = "CodexThreadLockConflict"; }
 }
 
+/** The thread exists but could not be reopened now: the session fails, it never moves to an empty thread. */
+class CodexThreadUnavailable extends Error {
+  constructor(why: string) {
+    super(`${why} Nothing is lost: press Reconnect in a moment, and a message waiting here is sent then.`);
+    this.name = "CodexThreadUnavailable";
+  }
+}
+
 // ─── Codex JSON-RPC Types ─────────────────────────────────────────────────────
 
 interface JsonRpcRequest {
@@ -207,6 +215,13 @@ export interface CodexAdapterOptions {
   recorder?: RecorderManager;
   /** Callback to kill the underlying process/connection on disconnect. */
   killProcess?: () => Promise<void> | void;
+  /** Why the Codex process exited by itself (its error), or null: told instead of "Transport closed". */
+  exitReason?: () => Promise<string | null>;
+  /**
+   * First launch of an agent run: its message is the run's prompt. If the
+   * launch fails the run is over, and reopening its session must not start it.
+   */
+  agentRunStart?: boolean;
   /** Optional system prompt injected into thread/start as instructions (e.g. Linear context). */
   systemPrompt?: string;
   /**
@@ -466,7 +481,7 @@ export class CodexAdapter implements IBackendAdapter {
   private sessionMetaCb: ((meta: { cliSessionId?: string; model?: string; cwd?: string }) => void) | null = null;
   private disconnectCb: (() => void) | null = null;
   // Several listeners: the launcher (fails an agent run, stops the proxy) and ws-bridge (tells the browsers).
-  private initErrorCbs: ((error: string) => void)[] = [];
+  private initErrorCbs: ((error: string, undelivered?: BrowserOutgoingMessage[]) => void)[] = [];
 
   // State
   private threadId: string | null = null;
@@ -992,7 +1007,7 @@ export class CodexAdapter implements IBackendAdapter {
   }
 
   /** Adds a listener: registering one must not drop another's (a single slot left agent runs "running" forever). */
-  onInitError(cb: (error: string) => void): void {
+  onInitError(cb: (error: string, undelivered?: BrowserOutgoingMessage[]) => void): void {
     this.initErrorCbs.push(cb);
   }
 
@@ -1020,6 +1035,11 @@ export class CodexAdapter implements IBackendAdapter {
   /** Codex's error when a thread is still locked by a (dying) previous app-server. */
   static isThreadLockConflict(message: string): boolean {
     return /thread-store conflict|already has an active writer/i.test(message);
+  }
+  /** Codex's errors for a thread with nothing to resume: no first turn yet, or its file was deleted. */
+  static isThreadGone(message: string): boolean {
+    // Not any "not found": an MCP server answering 404 also fails a resume.
+    return /no rollout found|\b(thread|conversation) not found|\brollout at .* is empty/i.test(message);
   }
   private static readonly INIT_THREAD_RETRY_BASE_MS = 500;
   /**
@@ -1111,19 +1131,30 @@ export class CodexAdapter implements IBackendAdapter {
               this.threadId = resumeResult.thread.id;
               this.lastTurnId = resumeResult.thread.turns?.at(-1)?.id ?? this.lastTurnId;
             } catch (resumeErr) {
-              // If resume fails with a non-transient error (e.g. "no rollout found"),
-              // fall back to starting a fresh thread instead of failing entirely.
-              const isTransport = resumeErr instanceof Error && resumeErr.message === "Transport closed";
-              if (isTransport) throw resumeErr; // Let outer retry handle transient errors
+              // Only a thread that is really gone ("no rollout found") is
+              // replaced by a fresh one. Any other error leaves the conversation
+              // where it is and fails the launch, so the user can retry.
+              // Transport errors go to the outer handlers unchanged: "closed" is
+              // retried, "reconnected" means a newer initialize() took over.
+              const isTransport = resumeErr instanceof Error && /^Transport (closed|reconnected)/.test(resumeErr.message);
+              if (isTransport) throw resumeErr;
               const resumeErrMsg = resumeErr instanceof Error ? resumeErr.message : String(resumeErr);
               // "thread-store conflict: thread X already has an active writer" is
               // NOT a bad rollout: the previous app-server still holds the
               // thread lock while shutting down. Starting a fresh thread here
               // throws away a perfectly good context. Treat it as transient —
-              // let the outer loop retry with backoff — and only give up (with
-              // the fallback below) once the retries are exhausted.
-              if (CodexAdapter.isThreadLockConflict(resumeErrMsg) && lockBudgetLeft()) {
-                throw new CodexThreadLockConflict(resumeErrMsg);
+              // let the outer loop retry with backoff. Once the retries are
+              // exhausted, fail: four conversations were abandoned for an
+              // empty thread here (2026-10-14 .. 2026-12-16).
+              if (CodexAdapter.isThreadLockConflict(resumeErrMsg)) {
+                if (lockBudgetLeft()) throw new CodexThreadLockConflict(resumeErrMsg);
+                throw new CodexThreadUnavailable("This conversation is still open in another Codex process.");
+              }
+              if (resumeErrMsg.startsWith("RPC timeout")) {
+                throw new CodexThreadUnavailable("Codex took too long to reopen this conversation.");
+              }
+              if (!CodexAdapter.isThreadGone(resumeErrMsg)) {
+                throw new CodexThreadUnavailable(`Codex could not reopen this conversation: ${resumeErrMsg.replace(/\.?$/, ".")}`);
               }
               console.warn(
                 `[codex-adapter] thread/resume failed for ${this.sessionId} (threadId=${this.options.threadId}), falling back to thread/start: ${resumeErrMsg}`,
@@ -1247,17 +1278,25 @@ export class CodexAdapter implements IBackendAdapter {
         console.warn(`[codex-adapter] Session ${this.sessionId}: init interrupted by WS reconnection, re-init in progress`);
         return;
       }
+      // Same for any late error of an init that a newer one replaced.
+      if (myEpoch !== this.initEpoch) return;
       this.initInProgress = false;
-      const errorMsg = `Codex initialization failed: ${err}`;
-      console.error(`[codex-adapter] ${errorMsg}`);
       this.initFailed = true;
       this.connected = false;
-      // Discard any messages queued during the failed init attempt
+      // The messages queued during the failed init go back to the bridge, which
+      // delivers them on the next launch.
+      const undelivered = this.options.agentRunStart ? [] : this.pendingOutgoing.filter((m) => m.type === "user_message");
       if (this.overloadRetryTimer) { clearTimeout(this.overloadRetryTimer); this.overloadRetryTimer = null; }
       this.pendingOutgoing.length = 0;
+      // A CLI that refuses to start only shows here as a closed transport: say
+      // what it printed instead.
+      const transportClosed = err instanceof Error && err.message.startsWith("Transport closed");
+      const reason = transportClosed ? await this.options.exitReason?.().catch(() => null) : null;
+      const errorMsg = `Codex initialization failed: ${reason ?? (err instanceof CodexThreadUnavailable ? err.message : err)}`;
+      console.error(`[codex-adapter] ${errorMsg}`);
       this.emit({ type: "error", message: errorMsg });
       for (const cb of this.initErrorCbs) {
-        try { cb(errorMsg); } catch (cbErr) { console.error(`[codex-adapter] init error listener failed:`, cbErr); }
+        try { cb(errorMsg, undelivered); } catch (cbErr) { console.error(`[codex-adapter] init error listener failed:`, cbErr); }
       }
     }
   }

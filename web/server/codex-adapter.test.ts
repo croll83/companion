@@ -946,28 +946,90 @@ describe("CodexAdapter", () => {
     expect(adapter.getThreadId()).toBe("thr_old");
   });
 
-  it("gives up on the thread only after the retry budget, and says so", async () => {
+  // Once the budget is spent the session fails; it used to move to an empty
+  // thread, and four conversations were lost that way (2026-10 .. 2026-12).
+  it.each([
+    ["the lock is never released", LOCK_ERR, /still open in another Codex process/],
+    ["the resume times out", { code: -1, message: "RPC timeout: thread/resume did not respond within 30000ms" }, /took too long/],
+    // Seen with a CLI that had no model catalogue: nothing to do with the thread.
+    ["Codex refuses for another reason", { code: -1, message: "No models are available." }, /could not reopen this conversation: No models are available\. Nothing is lost/],
+  ])("fails without starting an empty thread when %s", async (_why, error, said) => {
     process.env.COMPANION_CODEX_THREAD_LOCK_WAIT_MS = "300";
+    const errors: string[] = [];
+    const initErrors: string[] = [];
+    const metas: unknown[] = [];
+    const adapter = new CodexAdapter(proc as never, "test-session", { model: "o4-mini", threadId: "thr_old" });
+    adapter.onBrowserMessage((m) => { if (m.type === "error") errors.push(String((m as { message: string }).message)); });
+    const undelivered: unknown[] = [];
+    adapter.onInitError((e, messages) => { initErrors.push(e); undelivered.push(...messages ?? []); });
+    adapter.onSessionMeta((m) => metas.push(m));
+    adapter.sendBrowserMessage({ type: "user_message", content: "waiting" });
+    await new Promise((r) => setTimeout(r, 50));
+    stdout.push(JSON.stringify({ id: 1, result: { userAgent: "codex" } }) + "\n");
+    await new Promise((r) => setTimeout(r, 30));
+    for (const wait of [700, 100]) {
+      stdout.push(JSON.stringify({ id: lastRequestId("thread/resume")!, error }) + "\n");
+      await new Promise((r) => setTimeout(r, wait));
+    }
+    expect(lastRequestId("thread/start")).toBeNull();
+    expect(metas).toEqual([]);
+    expect(initErrors).toHaveLength(1);
+    expect(errors[0]).toMatch(said);
+    expect(errors[0]).toContain("Reconnect");
+    // The message goes back to the bridge, for the next launch.
+    expect(undelivered).toMatchObject([{ type: "user_message", content: "waiting" }]);
+  });
+
+  it("does not hand back the prompt of an agent run that could not start", async () => {
+    const failed = vi.fn();
+    const adapter = new CodexAdapter(proc as never, "test-session", { model: "o4-mini", agentRunStart: true });
+    adapter.onInitError(failed);
+    adapter.sendBrowserMessage({ type: "user_message", content: "the run's prompt" });
+    await new Promise((r) => setTimeout(r, 30));
+    stdout.close();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(failed).toHaveBeenCalledWith(expect.any(String), []);
+  });
+
+  // Real wording of Codex 0.178. The 404 is an MCP server's: the thread is fine.
+  it("tells a thread that is gone from any other failure to resume it", () => {
+    for (const gone of ["no rollout found for thread id 01a2", "thread not found: 01a2", "rollout at /x/rollout-1.jsonl is empty"]) {
+      expect(CodexAdapter.isThreadGone(gone), gone).toBe(true);
+    }
+    for (const other of [
+      "error resuming thread: Fatal error: Failed to initialize session: required MCP servers failed to initialize: brain: HTTP 404: not found, when send initialize request",
+      "No models are available.",
+      "thread 01a2 already has an active writer",
+    ]) expect(CodexAdapter.isThreadGone(other), other).toBe(false);
+  });
+
+  it("still starts a new thread when the old one is really gone, and says so", async () => {
     const errors: string[] = [];
     const adapter = new CodexAdapter(proc as never, "test-session", { model: "o4-mini", threadId: "thr_old" });
     adapter.onBrowserMessage((m) => { if (m.type === "error") errors.push(String((m as { message: string }).message)); });
     await new Promise((r) => setTimeout(r, 50));
     stdout.push(JSON.stringify({ id: 1, result: { userAgent: "codex" } }) + "\n");
     await new Promise((r) => setTimeout(r, 30));
-
-    // Refuse until the (here: tiny) lock budget is spent.
-    for (const wait of [700, 100]) {
-      const rid = lastRequestId("thread/resume")!;
-      stdout.push(JSON.stringify({ id: rid, error: LOCK_ERR }) + "\n");
-      await new Promise((r) => setTimeout(r, wait));
-    }
-    // Only now the fallback: a fresh thread, and the user is told the context is gone.
-    const startId = lastRequestId("thread/start");
-    expect(startId).not.toBeNull();
-    stdout.push(JSON.stringify({ id: startId, result: { thread: { id: "thr_fresh" } } }) + "\n");
+    stdout.push(JSON.stringify({ id: lastRequestId("thread/resume")!, error: { code: -1, message: "no rollout found for thread id thr_old" } }) + "\n");
+    await new Promise((r) => setTimeout(r, 50));
+    stdout.push(JSON.stringify({ id: lastRequestId("thread/start"), result: { thread: { id: "thr_fresh" } } }) + "\n");
     await new Promise((r) => setTimeout(r, 80));
     expect(adapter.getThreadId()).toBe("thr_fresh");
     expect(errors.some((e) => e.includes("could not be restored"))).toBe(true);
+  });
+
+  // "Transport closed" is all the adapter sees of a CLI that refuses to start.
+  it.each([
+    ["what Codex said", async () => "unknown configuration field `x`", "Codex initialization failed: unknown configuration field `x`"],
+    ["the transport error when Codex said nothing", async () => null, "Codex initialization failed: Error: Transport closed"],
+  ])("reports %s when the process exits at launch", async (_what, exitReason, expected) => {
+    const initErrors: string[] = [];
+    const adapter = new CodexAdapter(proc as never, "test-session", { model: "o4-mini", exitReason });
+    adapter.onInitError((e) => initErrors.push(e));
+    await new Promise((r) => setTimeout(r, 30));
+    stdout.close();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(initErrors).toEqual([expected]);
   });
 
   // ─── drift: known-but-unhandled vs genuinely unknown ──────────────────────
@@ -5580,6 +5642,7 @@ describe("CodexAdapter WS reconnection handling", () => {
     const transport: ICodexTransport = {
       call: vi.fn(async (method: string) => {
         if (method === "initialize") return { userAgent: "codex" };
+        if (method === "thread/resume") return { thread: { id: "thr_1" } };
         if (method === "thread/start") return { thread: { id: "thr_1" } };
         if (method === "account/rateLimits/read") return {};
         if (method === "turn/start") return { turn: { id: "turn_1" } };
@@ -5662,6 +5725,7 @@ describe("CodexAdapter WS reconnection handling", () => {
     const transport: ICodexTransport = {
       call: vi.fn(async (method: string) => {
         if (method === "initialize") return { userAgent: "codex" };
+        if (method === "thread/resume") return { thread: { id: "thr_1" } };
         if (method === "thread/start" || method === "thread/create") return { thread: { id: "thr_1" } };
         if (method === "account/rateLimits/read") return {};
         if (method === "turn/start") {
@@ -5708,6 +5772,44 @@ describe("CodexAdapter WS reconnection handling", () => {
     const turnStartCalls = (transport.call as ReturnType<typeof vi.fn>).mock.calls
       .filter((args: unknown[]) => args[0] === "turn/start");
     expect(turnStartCalls.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("survives a reconnect that comes while the thread is being resumed", async () => {
+    // The proxy reconnects in the middle of thread/resume: that call fails with
+    // "Transport reconnected" and a new initialize() takes over. The old one must
+    // neither fail the session nor drop the message that waits for it.
+    let notifHandler: ((m: string, p: Record<string, unknown>) => void) | null = null;
+    let failFirstResume: ((e: Error) => void) | null = null;
+    let resumes = 0;
+    const transport: ICodexTransport = {
+      call: vi.fn(async (method: string) => {
+        if (method === "thread/resume" && ++resumes === 1) return new Promise((_, reject) => { failFirstResume = reject; });
+        if (method === "thread/resume") return { thread: { id: "thr_old" } };
+        if (method === "turn/start") return { turn: { id: "turn_1" } };
+        return {};
+      }),
+      notify: vi.fn(async () => {}),
+      respond: vi.fn(async () => {}),
+      onNotification: vi.fn((h) => { notifHandler = h; }),
+      onRequest: vi.fn(),
+      onRawIncoming: vi.fn(),
+      onRawOutgoing: vi.fn(),
+      onParseError: vi.fn(),
+      isConnected: vi.fn(() => true),
+    };
+    const failed = vi.fn();
+    const adapter = new CodexAdapter(transport, "reconnect-mid-resume", { model: "o4-mini", cwd: "/tmp", threadId: "thr_old" });
+    adapter.onInitError(failed);
+    adapter.sendBrowserMessage({ type: "user_message", content: "waiting" });
+    await new Promise((r) => setTimeout(r, 20));
+    failFirstResume!(new Error("Transport reconnected"));
+    notifHandler!("companion/wsReconnected", {});
+    await new Promise((r) => setTimeout(r, 50));
+    expect(failed).not.toHaveBeenCalled();
+    expect(adapter.getThreadId()).toBe("thr_old");
+    const methods = (transport.call as ReturnType<typeof vi.fn>).mock.calls.map(([m]) => m);
+    expect(methods).not.toContain("thread/start");
+    expect(methods).toContain("turn/start");
   });
 
   it("resets overloadRetryCount on companion/wsReconnected", async () => {
