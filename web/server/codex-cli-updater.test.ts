@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 /**
@@ -11,6 +11,8 @@ import { join } from "node:path";
  *    default) and a standalone install behind, updates and reads the new protocol;
  *  - a manual "Check now" never updates; npm/Homebrew installs are never updated;
  *  - failures (registry, update) are recorded and shown, not thrown;
+ *  - a new CLI that does not start with Companion's flags is put back to the
+ *    previous one, and not tried again every day (0.178 stopped every session);
  *  - the switch and the state persist in COMPANION_HOME/codex-cli.json.
  */
 
@@ -20,6 +22,9 @@ vi.mock("./paths.js", () => ({
     return h.home;
   },
 }));
+
+// The real one starts a Codex process (codex-launch-probe.test.ts).
+vi.mock("./codex-launch-probe.js", () => ({ probeCodexLaunch: vi.fn(async () => null) }));
 
 import { CODEX_NPM_LATEST_URL, CodexCliUpdater, getCodexCliUpdater, isStandaloneInstall, readCodexCliState, setCodexCliUpdater } from "./codex-cli-updater.js";
 
@@ -118,6 +123,91 @@ describe("codex CLI updater", () => {
     expect((await bad.updater.check()).lastCheck?.error).toMatch(/without a version/);
     (bad.fetch as unknown as ReturnType<typeof vi.fn>).mockImplementation(async () => new Response("x", { status: 503 }));
     expect((await bad.updater.check()).lastCheck?.error).toMatch(/HTTP 503/);
+  });
+
+  /** A standalone install on disk, as the official installer lays it out: 0.175 selected, 0.176 one update away. */
+  function standalone(probe: (bin: string) => Promise<string | null>) {
+    const root = join(h.home, ".codex/packages/standalone");
+    for (const v of ["0.175.0", "0.176.0"]) {
+      mkdirSync(join(root, "releases", v, "bin"), { recursive: true });
+      writeFileSync(join(root, "releases", v, "bin/codex"), v);
+    }
+    const current = join(root, "current");
+    symlinkSync(join(root, "releases/0.175.0"), current);
+    const bin = join(h.home, "codex");
+    symlinkSync(join(current, "bin/codex"), bin);
+    const loadProtocol = vi.fn(async () => null);
+    const runUpdate = vi.fn(async () => {
+      rmSync(current);
+      symlinkSync(join(root, "releases/0.176.0"), current);
+    });
+    const updater = new CodexCliUpdater({
+      now: () => NOW,
+      fetch: (async () => Response.json({ version: "0.176.0" })) as unknown as typeof globalThis.fetch,
+      binary: () => bin,
+      version: () => readFileSync(bin, "utf-8"),
+      runUpdate,
+      probe,
+      loadProtocol,
+    });
+    return { updater, runUpdate, loadProtocol, current };
+  }
+  const versionOf = (bin: string) => readFileSync(bin, "utf-8");
+
+  it("goes back to the previous version when the new one does not start, and does not retry it daily", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const probe = vi.fn(async (bin: string) => (versionOf(bin) === "0.176.0" ? "unknown configuration field" : null));
+    const { updater, runUpdate, loadProtocol, current } = standalone(probe);
+    const view = await updater.check({ autoUpdate: true });
+    expect(readlinkSync(current)).toMatch(/releases\/0\.175\.0$/);
+    expect(view.installed).toBe("0.175.0");
+    expect(view.lastUpdate).toEqual({ at: NOW, from: "0.175.0", to: "0.175.0", ok: false, refused: "0.176.0", error: "unknown configuration field" });
+    expect(loadProtocol).toHaveBeenCalledWith("0.175.0");
+
+    // The next daily check leaves it alone; "Update" in the settings tries again.
+    await updater.check({ autoUpdate: true });
+    expect(runUpdate).toHaveBeenCalledTimes(1);
+    probe.mockResolvedValue(null);
+    expect((await updater.update()).lastUpdate).toMatchObject({ ok: true, to: "0.176.0" });
+    expect(readCodexCliState().refused).toBeUndefined();
+    warn.mockRestore();
+  });
+
+  // The installer selects the new version, then can still fail (a read-only
+  // shell profile, the timeout): the new CLI is in use all the same.
+  it("checks the new version even when codex update failed after installing it", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { updater, runUpdate } = standalone(async (bin) => (versionOf(bin) === "0.176.0" ? "unknown field" : null));
+    const install = runUpdate.getMockImplementation()!;
+    runUpdate.mockImplementation(async () => { await install(); throw new Error("cannot write ~/.profile"); });
+    const view = await updater.check({ autoUpdate: true });
+    expect(view).toMatchObject({ installed: "0.175.0", lastUpdate: { ok: false, refused: "0.176.0", error: "unknown field" } });
+    warn.mockRestore();
+  });
+
+  it("reports a failed codex update as such when the version it installed starts", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { updater, runUpdate } = standalone(async () => null);
+    const install = runUpdate.getMockImplementation()!;
+    runUpdate.mockImplementation(async () => { await install(); throw new Error("cannot write ~/.profile"); });
+    expect((await updater.update()).lastUpdate).toEqual({ at: NOW, from: "0.175.0", to: "0.176.0", ok: false, error: "cannot write ~/.profile" });
+    warn.mockRestore();
+  });
+
+  it("tries a refused version again with another Companion version, which may know its flags", async () => {
+    writeFileSync(join(h.home, "codex-cli.json"), JSON.stringify({ refused: { version: "0.176.0", companion: "0.0.1" } }));
+    const { updater, runUpdate } = standalone(async () => null);
+    expect((await updater.check({ autoUpdate: true })).installed).toBe("0.176.0");
+    expect(runUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the update when the previous version fails the same check, and says the check failed", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { updater, current } = standalone(async () => "node: not found");
+    const view = await updater.check({ autoUpdate: true });
+    expect(realpathSync(current)).toMatch(/0\.176\.0$/);
+    expect(view.lastUpdate).toMatchObject({ ok: true, to: "0.176.0", error: "node: not found" });
+    warn.mockRestore();
   });
 
   it("schedules the first check and the daily one, and stops them", () => {

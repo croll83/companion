@@ -64,6 +64,16 @@ describe("CodexCliSettings", () => {
     expect(screen.getByText("Nothing new in Codex 0.175.0 since 0.161.0, the version Companion was built against")).toBeInTheDocument();
   });
 
+  it("says when Companion went back to the previous version, and when the start check failed", async () => {
+    mockApi.getCodexCli.mockResolvedValue({ ...base, lastUpdate: { at: 2, from: "0.175.0", to: "0.175.0", ok: false, refused: "0.176.0", error: "unknown field" } });
+    const { unmount } = render(<CodexCliSettings />);
+    expect(await screen.findByText(/0\.176\.0 did not start with Companion .*back to 0\.175\.0\. Codex said: unknown field/)).toBeInTheDocument();
+    unmount();
+    mockApi.getCodexCli.mockResolvedValue({ ...base, lastUpdate: { at: 2, from: "0.174.0", to: "0.175.0", ok: true, error: "no node" } });
+    render(<CodexCliSettings />);
+    expect(await screen.findByText(/Updated 0\.174\.0 → 0\.175\.0 .*start check failed: no node/)).toBeInTheDocument();
+  });
+
   it("shows load and action errors", async () => {
     mockApi.getCodexCli.mockRejectedValueOnce(new Error("boom"));
     const { unmount } = render(<CodexCliSettings />);

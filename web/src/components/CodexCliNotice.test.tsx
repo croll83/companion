@@ -29,6 +29,17 @@ describe("CodexCliNotice", () => {
     expect(codexCliNotice(updated)).toMatchObject({ id: "updated:100", tone: "info", title: "Codex CLI updated to 0.176.0" });
     expect(codexCliNotice(updated)?.text).toContain("3 new protocol methods");
     expect(codexCliNotice({ ...base, lastUpdate: { at: 5, from: "1", to: "1", ok: false, error: "boom" } })).toMatchObject({ id: "failed:5", tone: "warning" });
+    // Put back: the user is told which version, why, and that sessions still work.
+    const refused = codexCliNotice({ ...base, installed: "0.175.0", updateAvailable: true, lastUpdate: { at: 6, from: "0.175.0", to: "0.175.0", ok: false, refused: "0.176.0", error: "unknown field" } });
+    expect(refused).toMatchObject({ id: "refused:6", tone: "warning", title: "Codex CLI 0.176.0 does not start with Companion" });
+    expect(refused?.text).toMatch(/back to 0\.175\.0.*unknown field/);
+    // Installed again by hand: "sessions keep working" would be false.
+    const u = { at: 6, from: "0.175.0", to: "0.175.0", ok: false, refused: "0.176.0", error: "unknown field" };
+    expect(codexCliNotice({ ...base, installed: "0.176.0", lastUpdate: u })?.text).toContain("may not start");
+    // A newer one is out: the old refusal does not hide it.
+    expect(codexCliNotice({ ...base, installed: "0.175.0", latest: "0.177.0", updateAvailable: true, autoUpdate: false, lastUpdate: u })?.title).toBe("Codex CLI 0.177.0 is available");
+    // Kept, but the start check could not confirm it.
+    expect(codexCliNotice({ ...updated, lastUpdate: { ...updated.lastUpdate!, error: "no node" } })).toMatchObject({ id: "updated:100", tone: "warning" });
     expect(codexCliNotice({ ...base, installed: "0.175.0", updateAvailable: true, canUpdate: false, manualCommand: "npm i" })?.text).toContain("Run npm i.");
     expect(codexCliNotice({ ...base, installed: "0.175.0", updateAvailable: true, autoUpdate: false })?.text).toContain("Settings → Updates");
     // Auto-update on and possible: no nagging, the daily check will do it.
