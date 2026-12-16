@@ -231,4 +231,27 @@ class LensTest {
         assertFalse(stock.card().history)
         assertEquals("Nessun messaggio", stock.card().body)
     }
+
+    // List shortcuts share a row. Reading, dictation and draft actions use vertical tiles.
+    @Test fun actionLayoutFollowsScreenAndFocus() {
+        val list = LensCard("Inbox", "", listOf("Apri", "Preferito ★", "Indietro"), focus = 1)
+        assertEquals(listOf("Salva", "Apri", "Indietro"), list.controls().map { it.label })
+        assertTrue(list.controls().none { it.stacked })
+        assertEquals("Salva", list.controls().single { it.selected }.label)
+        for (mode in listOf(Mode.READ, Mode.DICTATE, Mode.REVIEW, Mode.MEDIA)) {
+            lens.show(mode)
+            if (mode == Mode.READ) lens.select()
+            val controls = lens.card().controls()
+            assertEquals(3, controls.size)
+            assertTrue(controls.all { it.stacked })
+            assertEquals(lens.card().actions.first(), controls.single { it.selected }.label)
+        }
+    }
+
+    // Context is read-only. Only the current message offers reply and speech controls.
+    @Test fun nativeFooterKeepsHistoryReadOnly() {
+        val card = LensCard("Title", "Text", emptyList(), mode = Mode.READ, nativeReading = true)
+        assertEquals(listOf(ReaderControl.REPLY, ReaderControl.SPEAK, ReaderControl.BACK), card.readerActions())
+        assertEquals(listOf(ReaderControl.BACK), card.copy(history = true).readerActions())
+    }
 }
