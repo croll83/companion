@@ -405,13 +405,23 @@ export function usesDomain(info: Pick<SdkSessionInfo, "domain" | "legacyMemory">
  * Codex asks the user questions (`request_user_input`, which Companion shows
  * like Claude's AskUserQuestion) only in Plan mode, unless this feature is on
  * (under development in codex-cli 0.161: its warning arrives as a
- * configWarning, which the adapter ignores; an unknown feature key is ignored
- * too, so a later Codex that renames it still starts). Without it Codex
- * writes its questions as text and ends the turn. Agent runs keep the default:
- * nobody is there to answer.
+ * configWarning, which the adapter ignores). Without it Codex writes its
+ * questions as text and ends the turn. Agent runs keep the default: nobody is
+ * there to answer. Since 0.178 Codex refuses to start on a `-c` key or an
+ * `--enable` feature it does not know: check these when a new CLI comes out.
  */
 export function codexQuestionArgs(info: Pick<SdkSessionInfo, "agentId">): string[] {
   return info.agentId ? [] : ["-c", "features.default_mode_request_user_input=true"];
+}
+
+/**
+ * Codex's own web search, on or off (`web_search`: disabled | cached |
+ * indexed | live). It used to be passed as `tools.webSearch`, a key Codex
+ * never had: ignored with a warning up to 0.177, fatal at launch since 0.178
+ * ("unknown configuration field"), which stopped every Codex session.
+ */
+export function codexWebSearchArgs(internetAccess: boolean | undefined): string[] {
+  return ["-c", `web_search=${internetAccess !== false ? "live" : "disabled"}`];
 }
 
 export class CliLauncher {
@@ -1443,8 +1453,7 @@ export class CliLauncher {
     // Enable Codex multi-agent mode by default (product decision).
     args.push("--enable", "multi_agent");
     args.push(...codexQuestionArgs(info));
-    const internetEnabled = options.codexInternetAccess !== false;
-    args.push("-c", `tools.webSearch=${internetEnabled ? "true" : "false"}`);
+    args.push(...codexWebSearchArgs(options.codexInternetAccess));
     // Reasoning effort: Codex takes it as launch config (`model_reasoning_effort`),
     // not as a runtime call — same shape as Claude's `--effort` flag, so a change
     // means relaunch with thread/resume. Levels are per-model, hence the check.
@@ -1544,7 +1553,9 @@ export class CliLauncher {
       if (session) {
         session.state = "exited";
         session.exitCode = 1;
-        session.cliSessionId = undefined;
+        // Keep cliSessionId: a launch that failed says nothing about the
+        // conversation, and clearing it loses the whole context. A thread that
+        // is really gone is handled by the adapter (it starts a new one).
         this.releaseCodexWsPort(session);
       }
       this.persistState();
@@ -1622,8 +1633,7 @@ export class CliLauncher {
     // Enable Codex multi-agent mode by default (product decision).
     args.push("--enable", "multi_agent");
     args.push(...codexQuestionArgs(info));
-    const internetEnabled = options.codexInternetAccess !== false;
-    args.push("-c", `tools.webSearch=${internetEnabled ? "true" : "false"}`);
+    args.push(...codexWebSearchArgs(options.codexInternetAccess));
     // Reasoning effort: Codex takes it as launch config (`model_reasoning_effort`),
     // not as a runtime call — same shape as Claude's `--effort` flag, so a change
     // means relaunch with thread/resume. Levels are per-model, hence the check.
@@ -1677,8 +1687,6 @@ export class CliLauncher {
     });
 
     // Handle init errors — mark session as exited so UI shows failure.
-    // Also clear cliSessionId so the next relaunch starts a fresh thread
-    // instead of trying to resume one whose rollout may be missing.
     adapter.onInitError((error) => {
       console.error(`[cli-launcher] Codex session ${sessionId} init failed: ${error}`);
       companionBus.emit("session:init-failed", { sessionId, error });
@@ -1686,7 +1694,7 @@ export class CliLauncher {
       if (session) {
         session.state = "exited";
         session.exitCode = 1;
-        session.cliSessionId = undefined;
+        // cliSessionId stays: see the WebSocket launch above.
       }
       this.persistState();
     });
