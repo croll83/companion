@@ -18,6 +18,7 @@ import com.meta.wearable.dat.core.types.*
 import com.meta.wearable.dat.core.voiceinvocations.isVoiceInvocationsIntent
 import com.meta.wearable.dat.core.voiceinvocations.startVoiceInvocationsStream
 import com.meta.wearable.dat.core.voiceinvocations.types.actions.LaunchApp
+import com.meta.wearable.dat.core.voiceinvocations.types.VoiceInvocationError
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
@@ -30,44 +31,82 @@ internal object Glasses {
 
     fun init(context: Context): Boolean {
         if (!hasBluetooth(context)) return false
-        if (initialized) return true
+        if (initialized) {
+            if (retryVoice) resumeVoice.value++
+            return true
+        }
         if (!Wearables.initialize(context.applicationContext).isSuccess) return false
         initialized = true
         val app = context.applicationContext
         scope.launch {
-            Wearables.registrationState.collectLatest { state ->
+            combine(Wearables.registrationState, resumeVoice) { state, _ -> state }.collectLatest { state ->
+                retryVoice = false
                 if (state != RegistrationState.REGISTERED) return@collectLatest
-                val stream = Wearables.startVoiceInvocationsStream(AutoDeviceSelector())
-                try {
-                    stream.invocations.collect { action ->
-                        if (action is LaunchApp) {
-                            action.responseHandle.sendSuccess(null)
-                            voiceLaunch(app)
+                var retries = 0
+                while (isActive) {
+                    val stream = Wearables.startVoiceInvocationsStream(AutoDeviceSelector())
+                    try {
+                        coroutineScope {
+                            val listener = launch {
+                                stream.invocations.collect { action ->
+                                    if (action is LaunchApp) {
+                                        if (voiceLaunch(app, VoiceSource.STREAM)) action.responseHandle.sendSuccess(null)
+                                        else action.responseHandle.sendFailure(null)
+                                    }
+                                }
+                            }
+                            stream.errors.first { it in channelFailures }
+                            listener.cancelAndJoin()
                         }
+                    } finally { stream.close() }
+                    if (++retries > 3) {
+                        status.value = "Canale vocale non disponibile. Ricollega gli occhiali."
+                        retryVoice = true
+                        break
                     }
-                } finally { stream.close() }
+                    delay(1000L * retries)
+                }
             }
         }
         return true
     }
 
-    private var lastVoice: Long? = null
+    private val resumeVoice = MutableStateFlow(0)
+    private var retryVoice = false
+    private val channelFailures = setOf(VoiceInvocationError.CHANNEL_NOT_CONNECTED,
+        VoiceInvocationError.CHANNEL_ERROR, VoiceInvocationError.FAIL_TO_SEND_INIT_REQUEST,
+        VoiceInvocationError.INIT_REQUEST_ERROR, VoiceInvocationError.INVALID_SESSION_STATE)
+    private val gate = VoiceGate()
+    val voiceStatus = MutableStateFlow("")
+    private var closing: Job? = null
 
-    // The launcher intent and the DAT stream can report the same invocation.
-    fun voiceLaunch(context: Context): Boolean {
-        val now = android.os.SystemClock.elapsedRealtime()
-        if (lastVoice?.let { now - it < 1500 } == true) return true
-        return try {
-            context.startForegroundService(Intent(context, DisplayService::class.java).setAction("voice"))
-            lastVoice = now
-            true
-        } catch (_: IllegalStateException) {
-            status.value = "Apri Companion per avviare il display"
-            false
-        } catch (_: SecurityException) {
-            status.value = "Verifica le autorizzazioni per il display"
-            false
+    fun closeDisplay(stop: suspend () -> Unit) {
+        gate.reset()
+        val previous = closing
+        closing = scope.launch {
+            previous?.join()
+            runCatching { stop() }
         }
+    }
+
+    suspend fun awaitClose() { closing?.join() }
+
+    fun voiceLaunch(context: Context, source: VoiceSource): Boolean {
+        val accepted = gate.launch(source, android.os.SystemClock.elapsedRealtime()) {
+            try {
+                context.startForegroundService(Intent(context, DisplayService::class.java).setAction("voice")) != null
+            } catch (_: IllegalStateException) {
+                status.value = "Apri Companion per avviare il display"
+                false
+            } catch (_: SecurityException) {
+                status.value = "Verifica le autorizzazioni per il display"
+                false
+            }
+        }
+        val time = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.ITALY).format(java.util.Date())
+        val result = if (accepted) "avvio richiesto" else "avvio bloccato"
+        voiceStatus.value = "Voce $time · ${source.label} · $result"
+        return accepted
     }
 
     fun start(context: Context, id: String?) {
@@ -85,14 +124,25 @@ class RegistrationActivity : Activity() {
     }
 }
 
-class DisplayActivity : ComponentActivity() {
-    companion object {
-        @JvmStatic fun handleLaunch(activity: Activity, intent: Intent): Boolean {
-            if (!activity.getSharedPreferences(Client.PREFS, 0).getBoolean("glasses", false)) return false
-            return Glasses.init(activity) && isVoiceInvocationsIntent(intent) && Glasses.voiceLaunch(activity)
+// Meta foregrounds the launcher even when the phone task is already open.
+// Keep its short-lived task separate so a voice command cannot surface the WebView.
+class LaunchActivity : Activity() {
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        val enabled = getSharedPreferences(Client.PREFS, 0).getBoolean("glasses", false)
+        val voice = isVoiceInvocationsIntent(intent)
+        val ready = enabled && Glasses.init(this)
+        if (voice) {
+            if (ready && state == null)
+                Glasses.voiceLaunch(this, VoiceSource.LAUNCHER)
+        } else {
+            startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
+        finish()
     }
+}
 
+class DisplayActivity : ComponentActivity() {
     private val prefs by lazy { getSharedPreferences(Client.PREFS, 0) }
     private var requested: String? = null
     private var registered = false
@@ -241,10 +291,15 @@ class DisplayActivity : ComponentActivity() {
             }
         })
         box.addView(stock)
+        box.addView(CheckBox(this).apply {
+            text = "Swipe a destra per tornare subito indietro"
+            isChecked = prefs.getBoolean("quickBack", false)
+            setOnCheckedChangeListener { _, enabled -> prefs.edit().putBoolean("quickBack", enabled).apply() }
+        })
         label("Le modifiche valgono dal prossimo avvio del display.", 15f)
         val mic = button("Autorizza dettatura") { permission.launch(Permission.MICROPHONE) }
         val camera = button("Autorizza fotocamera") { permission.launch(Permission.CAMERA) }
-        label("Negli elenchi scorri a destra per tornare indietro. Su una chat scorri a sinistra e conferma per cambiare i preferiti. Con lo scorrimento nativo scorri in verticale e seleziona il titolo per tornare alla lista. Le azioni sono in fondo. Con la lettura a pagine usa il pinch indice e poi destra per tornare.", 15f)
+        label("Negli elenchi scorri in verticale per cambiare riga. Scorri di lato per scegliere un pulsante e conferma con il pinch indice. Con lo scorrimento nativo scorri in verticale e seleziona il titolo per tornare alla lista. Le azioni sono in fondo. Con la lettura a pagine usa il pinch indice e poi destra per tornare.", 15f)
         val pair = button("Abbina icona in griglia") { launcher(true) }
         val revoke = button("Disattiva icona in griglia") { launcher(false) }
         val stop = button("Chiudi Display") { stopService(Intent(this, DisplayService::class.java)) }
@@ -258,7 +313,11 @@ class DisplayActivity : ComponentActivity() {
                 DisplayService.pickFile.collect { if (it) pick() }
             }
         }
-        lifecycleScope.launch { Glasses.status.collect { status.text = it } }
+        lifecycleScope.launch {
+            combine(Glasses.status, Glasses.voiceStatus) { current, voice ->
+                if (voice.isEmpty()) current else "$current\n$voice"
+            }.collect { status.text = it }
+        }
         lifecycleScope.launch {
             Wearables.registrationErrorStream.collect {
                 Glasses.status.value = "Meta AI · " + it.name + "\n" + it.description

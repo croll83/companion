@@ -157,6 +157,37 @@ class SessionMenuTest {
         assertEquals(Lens.Action.NONE, lens.navigate(1, true))
     }
 
+    // A horizontal gesture only changes the highlighted control, even at the edges.
+    @Test fun listButtonsMatchTheirVisualOrderAndRequireConfirmation() {
+        val raw = JSONArray().put(session("a", "work")).put(session("b", "work"))
+        menu.load(Client.sessions(raw, true), labels, emptySet(), "b")
+        lens.show(Lens.Mode.LIST)
+        fun swipe(step: Int, label: String) {
+            assertEquals(Lens.Action.NONE, lens.navigate(step, true, quickBack = false))
+            assertEquals(label, lens.card().controls().single { it.selected }.label)
+        }
+        swipe(-1, "Salva")
+        swipe(-1, "Salva")
+        swipe(1, "Apri")
+        swipe(1, "Indietro")
+        swipe(1, "Indietro")
+        assertEquals("b", menu.currentId)
+        lens.navigate(-1, false, quickBack = false)
+        assertEquals("a", menu.currentId)
+        assertEquals(0, lens.focus)
+        swipe(1, "Indietro")
+        lens.select()
+        assertEquals("Lavoro", lens.card().items.single().name)
+        swipe(-1, "Apri")
+        swipe(1, "Indietro")
+        assertFalse(menu.isHome)
+        lens.select()
+        assertTrue(menu.isHome)
+        swipe(1, "Esci")
+        swipe(-1, "Apri")
+        assertTrue(menu.isHome)
+    }
+
     // Favorite changes require confirmation and reconcile with phone edits.
     @Test fun leftShowsStarAndRightCancels() {
         val raw = JSONArray().put(session("a", "work"))

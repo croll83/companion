@@ -21,10 +21,6 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        if (state == null && DisplayActivity.handleLaunch(this, getIntent())) {
-            finish();
-            return;
-        }
         origin = getSharedPreferences(Client.PREFS, 0).getString(Client.SERVER, "");
         web = new WebView(this);
         setContentView(web);
@@ -138,7 +134,6 @@ public final class MainActivity extends Activity {
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        if (DisplayActivity.handleLaunch(this, intent)) return;
         if (!origin.isEmpty() && intent.hasExtra("session")) open(intent);
     }
 

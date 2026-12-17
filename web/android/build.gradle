@@ -17,8 +17,8 @@ android {
         applicationId 'app.companion.mobile'
         minSdk 29
         targetSdk 36
-        versionCode 15
-        versionName '0.2.11'
+        versionCode 16
+        versionName '0.2.12'
         manifestPlaceholders = [datId: datId, datClient: datClient]
     }
     compileOptions {

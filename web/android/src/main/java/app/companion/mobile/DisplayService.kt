@@ -36,6 +36,7 @@ class DisplayService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var session: DeviceSession? = null
     private val fast by lazy { getSharedPreferences(Client.PREFS, 0).getBoolean("fastDisplay", true) }
+    private val quickBack by lazy { getSharedPreferences(Client.PREFS, 0).getBoolean("quickBack", false) }
     private val stock by lazy { fast && getSharedPreferences(Client.PREFS, 0).getBoolean("stockReader", true) }
     private val lens by lazy { Lens(fast, stock) { line, start, heading -> DisplayPanel.measureLine(line, start, heading) } }
     private val awake by lazy {
@@ -131,6 +132,7 @@ class DisplayService : Service() {
         connection = scope.launch {
             try {
                 withTimeout(25000) {
+                    Glasses.awaitClose()
                     old?.stop()
                     client = withContext(Dispatchers.IO) { Client(this@DisplayService) }
                     startLens()
@@ -230,7 +232,7 @@ class DisplayService : Service() {
                     is InputEvent.Nav -> {
                         val dir = event.direction
                         perform(lens.navigate(if (dir == NavDirection.UP || dir == NavDirection.LEFT) -1 else 1,
-                            dir == NavDirection.LEFT || dir == NavDirection.RIGHT))
+                            dir == NavDirection.LEFT || dir == NavDirection.RIGHT, quickBack))
                     }
                     is InputEvent.Select -> select()
                     is InputEvent.Back -> perform(lens.back())
@@ -465,7 +467,7 @@ class DisplayService : Service() {
         pickFile.value = false
         scope.cancel()
         val old = session
-        Glasses.scope.launch { runCatching { old?.stop() } }
+        Glasses.closeDisplay { old?.stop() }
         tts?.shutdown()
         if (!finished) Glasses.status.value = "Display chiuso"
         super.onDestroy()
