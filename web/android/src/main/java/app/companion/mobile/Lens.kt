@@ -99,7 +99,13 @@ internal class Lens(private val compact: Boolean = false, private val stock: Boo
 
     // A real band may dismiss the experience instead of sending Back.
     // Preserve both page directions while reading and expose Back on the action strip.
-    fun navigate(step: Int, horizontal: Boolean): Action {
+    fun navigate(step: Int, horizontal: Boolean, quickBack: Boolean = true): Action {
+        if (mode == Mode.LIST && horizontal && !quickBack) {
+            // Follow the visible strip and stop at either edge. Only Select changes levels.
+            val order = listControlOrder(buttons.size)
+            focus = order[(order.indexOf(focus) + step).coerceIn(order.indices)]
+            return Action.NONE
+        }
         if (horizontal && step > 0 && focus == 0) {
             if (mode == Mode.LIST && !menu.isHome) return back()
             if (mode == Mode.READ) return Action.LIST
@@ -267,11 +273,13 @@ internal enum class ReaderControl(val label: String) {
 internal fun LensCard.readerActions() = if (history) listOf(ReaderControl.BACK)
     else listOf(ReaderControl.REPLY, ReaderControl.SPEAK, ReaderControl.BACK)
 
+private fun listControlOrder(size: Int) = if (size == 3) listOf(1, 0, 2) else (0 until size).toList()
+
 // Lay out the visible controls in gesture order, keeping the primary selection central.
 internal fun LensCard.controls(): List<LensControl> {
     if (focus !in actions.indices) return emptyList()
     val indices = when {
-        actions.size == 3 && mode in setOf(Lens.Mode.READ, Lens.Mode.LIST) -> listOf(1, 0, 2)
+        mode == Lens.Mode.LIST || mode == Lens.Mode.READ && actions.size == 3 -> listControlOrder(actions.size)
         actions.size > 3 -> listOf(Math.floorMod(focus - 1, actions.size), focus, (focus + 1) % actions.size)
         else -> actions.indices.toList()
     }

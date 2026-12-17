@@ -22,9 +22,12 @@
                 <data android:scheme="companionglasses"/>
             </intent-filter>
         </activity>
-        <activity android:name=".MainActivity" android:exported="true"
+        <activity android:name=".MainActivity" android:exported="false"
             android:windowSoftInputMode="adjustResize" android:launchMode="singleTop"
-            android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden">
+            android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden"/>
+        <activity android:name=".LaunchActivity" android:exported="true"
+            android:theme="@android:style/Theme.NoDisplay" android:taskAffinity=""
+            android:excludeFromRecents="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
