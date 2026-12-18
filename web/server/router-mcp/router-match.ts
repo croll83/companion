@@ -45,7 +45,7 @@ const STOPWORDS = new Set([
   "a", "ad", "al", "alla", "alle", "allo", "ai", "agli", "anche", "che", "chi", "con", "cosa", "come", "da", "dal", "dalla",
   "dei", "del", "della", "delle", "di", "e", "ed", "fa", "fai", "gli", "ha", "hai", "il", "in", "io", "la", "le", "lo", "ma",
   "mi", "ne", "nel", "nella", "non", "o", "per", "piu", "puoi", "se", "si", "su", "sul", "sulla", "ti", "tu", "un", "una",
-  "uno", "vai", "e'", "chiedi", "di'", "dici", "dire", "scrivi", "manda", "sessione", "sessioni", "dominio",
+  "uno", "vai", "chiedi", "dici", "dire", "scrivi", "manda", "sessione", "sessioni", "dominio",
   "the", "an", "and", "or", "to", "of", "on", "for", "with", "is", "it", "this", "that", "be", "do", "ask", "tell", "say",
   "send", "please", "session", "domain", "about", "what", "how", "can", "you", "me", "my",
 ]);
@@ -115,35 +115,29 @@ function scoreSession(query: string[], s: MatchableSession, now: number): Scored
 }
 
 /**
- * Rank `sessions` for `text`. `domainHint` (slug or name) restricts the
- * search to that domain when it names one.
+ * Rank `sessions` for `text`. `domain` (a slug the caller already resolved)
+ * limits the search to that domain's sessions, even when it has none.
  */
 export function matchSessions(
   text: string,
   sessions: MatchableSession[],
-  opts: { domainHint?: string; now?: number; limit?: number } = {},
+  opts: { domain?: string; now?: number; limit?: number } = {},
 ): MatchResult {
   const now = opts.now ?? Date.now();
   const query = words(text);
-  const hint = opts.domainHint ? words(opts.domainHint) : [];
-
-  let pool = sessions;
-  if (hint.length) {
-    const inDomain = sessions.filter((s) => overlap(hint, words(`${s.domain} ${s.domainName}`)).length > 0);
-    if (inDomain.length) pool = inDomain;
-  }
+  const pool = opts.domain ? sessions.filter((s) => s.domain === opts.domain) : sessions;
 
   const domainSet = new Map<string, string>();
   for (const s of sessions) domainSet.set(s.domain, s.domainName);
-  const domains = [...domainSet.entries()]
-    .filter(([slug, name]) => overlap([...query, ...hint], words(`${slug} ${name}`)).length > 0)
-    .map(([slug]) => slug);
+  const domains = opts.domain
+    ? [opts.domain]
+    : [...domainSet.entries()].filter(([slug, name]) => overlap(query, words(`${slug} ${name}`)).length > 0).map(([slug]) => slug);
 
   const scored = pool
     .map((s) => {
       const r = scoreSession(query, s, now);
-      // A domain hint already chose the domain: count it, so its single session can win.
-      if (hint.length && pool !== sessions) r.score += 1;
+      // The caller already chose the domain: count it, so its single session can win.
+      if (opts.domain) r.score += 1;
       // Agent runs only when the command names them, never as a by-domain guess.
       if (s.agentRun && !r.reasons.some((x) => x.startsWith("name:"))) r.score = 0;
       return r;

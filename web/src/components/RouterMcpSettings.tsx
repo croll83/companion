@@ -6,7 +6,11 @@ const BUTTON = "px-3 py-1.5 text-xs font-medium rounded-lg bg-cc-hover hover:bg-
 const MODES: { value: RouterMcpView["mode"]; label: string; hint: string }[] = [
   { value: "off", label: "Off", hint: "The endpoint refuses every call." },
   { value: "read", label: "Read only", hint: "List domains and sessions, read chats and answers." },
-  { value: "full", label: "Full", hint: "Also send messages, create sessions and stop turns. Never delete or archive." },
+  {
+    value: "full",
+    label: "Full",
+    hint: "Also send messages, create sessions and stop turns. Sessions run tools without asking, so this lets the caller run commands on this host. Never deletes or archives.",
+  },
 ];
 
 /** MCP client config for the caller, with the token left as a secret reference. */
@@ -116,6 +120,7 @@ export function RouterMcpSettings() {
           <button
             type="button"
             className={BUTTON}
+            aria-label="Save caller name"
             disabled={busy || !caller.trim() || caller.trim() === view.caller}
             onClick={() => void act(() => api.setRouterMcp({ caller: caller.trim() }))}
           >
@@ -129,7 +134,7 @@ export function RouterMcpSettings() {
         <p className="text-xs font-medium">Address</p>
         <div className="flex items-center gap-2">
           <code className="text-xs font-mono-code break-all">{view.url}</code>
-          <button type="button" className={BUTTON} onClick={() => copy("url", view.url)}>
+          <button type="button" className={BUTTON} aria-label={copied === "url" ? "Copied router address" : "Copy router address"} onClick={() => copy("url", view.url)}>
             {copied === "url" ? "Copied" : "Copy"}
           </button>
         </div>
@@ -141,10 +146,10 @@ export function RouterMcpSettings() {
           <code className="text-xs font-mono-code break-all" aria-label="Router token">
             {showToken ? view.token : "•".repeat(24)}
           </code>
-          <button type="button" className={BUTTON} onClick={() => setShowToken((v) => !v)}>
+          <button type="button" className={BUTTON} aria-label={showToken ? "Hide router token" : "Show router token"} onClick={() => setShowToken((v) => !v)}>
             {showToken ? "Hide" : "Show"}
           </button>
-          <button type="button" className={BUTTON} onClick={() => copy("token", view.token)}>
+          <button type="button" className={BUTTON} aria-label={copied === "token" ? "Copied router token" : "Copy router token"} onClick={() => copy("token", view.token)}>
             {copied === "token" ? "Copied" : "Copy"}
           </button>
           {confirmRegenerate ? (
@@ -165,7 +170,7 @@ export function RouterMcpSettings() {
               </button>
             </>
           ) : (
-            <button type="button" className={BUTTON} disabled={busy} onClick={() => setConfirmRegenerate(true)}>
+            <button type="button" className={BUTTON} aria-label="Regenerate router token" disabled={busy} onClick={() => setConfirmRegenerate(true)}>
               Regenerate
             </button>
           )}

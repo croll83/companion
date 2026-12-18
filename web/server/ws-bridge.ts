@@ -1335,7 +1335,9 @@ export class WsBridge {
   /** Stop the running turn, like the browser's Stop button (no browser required). */
   injectInterrupt(sessionId: string): boolean {
     const session = this.sessions.get(sessionId);
-    if (!session) return false;
+    // A disconnected CLI would get the interrupt queued, and a relaunch would
+    // deliver it into whatever turn runs next.
+    if (!session || !this.isCliConnected(sessionId)) return false;
     this.routeBrowserMessage(session, { type: "interrupt" });
     return true;
   }

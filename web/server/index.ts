@@ -180,6 +180,8 @@ const routerService = new RouterService({
   getName: sessionNames.getName,
   setName: sessionNames.setName,
   caller: () => getRouterConfig().caller,
+  canSend: () => getRouterConfig().mode === "full",
+  epoch: () => getRouterConfig().createdAt,
 });
 routerService.start();
 app.all("/mcp", createRouterMcpHandler(routerService));

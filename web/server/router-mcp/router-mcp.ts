@@ -1,7 +1,7 @@
 /**
  * The router MCP over streamable HTTP, at `/mcp` on Companion's own port.
  *
- * It lets an assistant on another tailnet host (Jarvis) find sessions,
+ * It lets an assistant on another tailnet host find sessions,
  * send them messages, read their answers and create new ones. It is NOT
  * under /api and does not use the main auth middleware:
  * - it has its own bearer token (router-config.ts), so the caller never
@@ -211,10 +211,17 @@ export function createRouterMcpHandler(service: RouterService, opts: RouterMcpOp
   const anyCall = createRateLimiter(120, 60_000);
   const writes = createRateLimiter(30, 10 * 60_000);
   const creates = createRateLimiter(10, 60 * 60_000);
+  // Refused requests are logged at most once a minute per address and reason,
+  // so a flood cannot rotate the real calls out of the log.
+  const refusals = createRateLimiter(1, 60_000);
+  let logDirReady = false;
 
   function log(entry: Json): void {
     try {
-      mkdirSync(join(logFile, ".."), { recursive: true });
+      if (!logDirReady) {
+        mkdirSync(join(logFile, ".."), { recursive: true });
+        logDirReady = true;
+      }
       try {
         if (statSync(logFile).size > LOG_MAX_BYTES) renameSync(logFile, `${logFile}.1`);
       } catch {
@@ -237,7 +244,8 @@ export function createRouterMcpHandler(service: RouterService, opts: RouterMcpOp
       return { result: { ok: false, error: "forbidden", message: "The router is read-only: turn on full access in Companion settings" }, ok: false, code: "forbidden" };
     }
     const t = now();
-    const wait = anyCall("all", t) || (tool.write ? writes("write", t) : 0) || (tool.create ? creates("create", t) : 0);
+    // Narrowest limit first: a call refused by one limit must not use up the wider ones.
+    const wait = (tool.create ? creates("create", t) : 0) || (tool.write ? writes("write", t) : 0) || anyCall("all", t);
     if (wait) {
       return { result: { ok: false, error: "rate_limited", message: `Too many calls: retry in ${wait} s`, retry_after_s: wait }, ok: false, code: "rate_limited" };
     }
@@ -297,7 +305,10 @@ export function createRouterMcpHandler(service: RouterService, opts: RouterMcpOp
   return async function handle(c: Context): Promise<Response> {
     const ip = socketAddress(c.env, c.req.raw) ?? "";
     if (!isTrustedRequest(ip, c.req.raw.headers)) {
-      log({ ip, refused: "network", forwarded: c.req.header("x-forwarded-for") ?? undefined });
+      if (!refusals(`network:${ip}`, now())) {
+        const forwarded = c.req.header("x-forwarded-for");
+        log({ ip, refused: "network", ...(forwarded ? { forwarded: forwarded.slice(0, 100) } : {}) });
+      }
       return c.json({ error: "The router answers only on the tailnet" }, 403);
     }
     const config = getRouterConfig();
@@ -305,7 +316,7 @@ export function createRouterMcpHandler(service: RouterService, opts: RouterMcpOp
     const auth = c.req.header("authorization") ?? "";
     const bearer = auth.toLowerCase().startsWith("bearer ") ? auth.slice(7).trim() : "";
     if (!verifyRouterToken(bearer)) {
-      log({ ip, refused: "token" });
+      if (!refusals(`token:${ip}`, now())) log({ ip, refused: "token" });
       return c.json({ error: "Missing or wrong router token" }, 401, { "WWW-Authenticate": 'Bearer realm="companion-router"' });
     }
     if (c.req.method === "GET") return c.body(null, 405, { Allow: "POST, DELETE" });
@@ -318,7 +329,7 @@ export function createRouterMcpHandler(service: RouterService, opts: RouterMcpOp
     let body: unknown;
     try {
       const raw = await c.req.text();
-      if (raw.length > BODY_MAX_BYTES) return c.json(rpcError(null, -32600, "Request too large"), 413);
+      if (Buffer.byteLength(raw) > BODY_MAX_BYTES) return c.json(rpcError(null, -32600, "Request too large"), 413);
       body = JSON.parse(raw);
     } catch {
       return c.json(rpcError(null, -32700, "Parse error"), 400);
@@ -334,11 +345,12 @@ export function createRouterMcpHandler(service: RouterService, opts: RouterMcpOp
   };
 }
 
-/** Arguments for the log: ids and short values, long texts cut. */
+/** Arguments for the log: ids and short values; long texts and nested values cut to 200 characters. */
 function summarizeArgs(args: Json): Json {
   const out: Json = {};
-  for (const [key, value] of Object.entries(args)) {
-    out[key] = typeof value === "string" && value.length > 200 ? `${value.slice(0, 200)}… (${value.length} chars)` : value;
+  for (const [key, value] of Object.entries(args).slice(0, 20)) {
+    const text = typeof value === "string" ? value : JSON.stringify(value) ?? String(value);
+    out[key] = text.length > 200 ? `${text.slice(0, 200)}… (${text.length} chars)` : value;
   }
   return out;
 }

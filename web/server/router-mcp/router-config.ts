@@ -53,7 +53,9 @@ export function getRouterConfig(): RouterConfig {
   let raw: Partial<RouterConfig> = {};
   if (existsSync(configPath)) {
     try {
-      raw = JSON.parse(readFileSync(configPath, "utf-8")) as Partial<RouterConfig>;
+      const parsed: unknown = JSON.parse(readFileSync(configPath, "utf-8"));
+      // `null`, an array or a number parse fine but are not settings.
+      raw = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Partial<RouterConfig>) : {};
     } catch {
       raw = {};
     }

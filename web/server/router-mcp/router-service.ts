@@ -76,6 +76,13 @@ export interface RouterDeps {
   setName: (sessionId: string, name: string) => void;
   /** Who is writing, put in front of every forwarded message. */
   caller: () => string;
+  /**
+   * May queued messages still go out? False once the router is no longer in
+   * full mode. A queued message also dies when the token changes (`epoch`):
+   * whoever asked for it may be the reason it was regenerated.
+   */
+  canSend?: () => boolean;
+  epoch?: () => number;
   now?: () => number;
 }
 
@@ -93,6 +100,8 @@ interface Ticket {
   reply?: string;
   error?: string;
   interruptRequested?: boolean;
+  /** deps.epoch() when the ticket was made. */
+  epoch: number;
   waiters: Set<() => void>;
 }
 
@@ -104,6 +113,8 @@ export interface TicketView {
   error?: string;
   /** What the session is waiting for, when it stopped on a question. */
   needs_input?: string;
+  /** The session's status while the ticket is not final. */
+  session_status?: SessionStatus;
 }
 
 /** Phases with no turn running (booting CLIs included, see isBusy). */
@@ -118,6 +129,13 @@ export const WAIT_MAX_S = 280;
 const QUEUE_MAX_MS = 30 * 60_000;
 const QUEUE_POLL_MS = 5_000;
 const TICKET_TTL_MS = 24 * 3_600_000;
+/** A sent message with no answer after this long is given up (the turn may still finish in Companion). */
+const SENT_MAX_MS = 6 * 3_600_000;
+/**
+ * Right after a delivery the CLI may not have reported its turn yet: a
+ * second message in this window counts as sent into a running turn.
+ */
+const JUST_SENT_MS = 2 * 60_000;
 const TICKETS_MAX = 200;
 
 export class RouterService {
@@ -131,8 +149,10 @@ export class RouterService {
     this.flushQueue(sessionId);
   };
   private onExited = ({ sessionId }: { sessionId: string }) => {
+    const queued = this.queuedInBridge(sessionId);
     for (const t of this.tickets.values()) {
-      if (t.sessionId === sessionId && t.status === "sent") {
+      // Still in the bridge's queue: the relaunch that replaces this CLI delivers it.
+      if (t.sessionId === sessionId && t.status === "sent" && !queued.includes(t.clientMsgId)) {
         this.finish(t, "failed", undefined, "backend_dead: the session's CLI exited before answering");
       }
     }
@@ -254,7 +274,7 @@ export class RouterService {
     if (needs && input.ifBusy !== "queue") {
       return fail("needs_input", `The session is waiting for an answer in Companion: ${needs}`, { session_id: sessionId });
     }
-    const blocked = this.isBusy(sessionId) || this.inFlight(sessionId);
+    const blocked = !!needs || this.isBusy(sessionId) || this.inFlight(sessionId) || this.queuedInBridge(sessionId).length > 0;
     if (blocked && input.ifBusy !== "queue") {
       return fail("busy", "The session is working on a turn. Try again later, or send with if_busy=\"queue\" to deliver it when the turn ends.", { session_id: sessionId });
     }
@@ -345,7 +365,15 @@ export class RouterService {
       if (t.sessionId === id && t.status === "waiting_for_session") this.finish(t, "interrupted", undefined, "Dropped: the session was interrupted before it was delivered");
     }
     if (!this.deps.launcher.isAlive(id) || !this.isBusy(id)) {
-      return { ok: true, session_id: id, interrupted: false, message: "Nothing was running" };
+      const waiting = this.queuedInBridge(id).some((cid) => cid.startsWith("router-"));
+      return {
+        ok: true,
+        session_id: id,
+        interrupted: false,
+        message: waiting
+          ? "Nothing is running yet: a router message is queued for the session's restart and will still run"
+          : "Nothing was running",
+      };
     }
     for (const t of this.tickets.values()) if (t.sessionId === id && t.status === "sent") t.interruptRequested = true;
     const done = this.deps.wsBridge.injectInterrupt(id);
@@ -359,7 +387,8 @@ export class RouterService {
   async routeCommand(input: { text: string; message?: string; domainHint?: string; waitS?: number; ifBusy?: "fail" | "queue"; spoken?: boolean }): Promise<RouterResult> {
     const text = typeof input.text === "string" ? input.text.trim() : "";
     if (!text) return fail("invalid_argument", "text is empty");
-    if (input.domainHint && !this.resolveDomain(input.domainHint)) return this.unknownDomain(input.domainHint);
+    const hinted = input.domainHint ? this.resolveDomain(input.domainHint) : undefined;
+    if (input.domainHint && !hinted) return this.unknownDomain(input.domainHint);
     const infos = this.activeSessions({ includeAgentRuns: true });
     const domainNames = new Map(this.deps.listDomains().map((d) => [d.slug, d.name]));
     const matchable: MatchableSession[] = infos.map((s) => {
@@ -374,12 +403,11 @@ export class RouterService {
         agentRun: !!s.agentId,
       };
     });
-    const match = matchSessions(text, matchable, { domainHint: input.domainHint, now: this.now() });
+    const match = matchSessions(text, matchable, { domain: hinted, now: this.now() });
     const byId = new Map(infos.map((s) => [s.sessionId, s]));
     const describe = (id: string, reasons: string[]) => ({ ...this.view(byId.get(id)!), why: reasons.join("; ") });
 
     if (!match.best) {
-      const hinted = input.domainHint ? this.resolveDomain(input.domainHint) : undefined;
       const fallbackDomains = hinted ? [hinted] : match.domains;
       // Nothing scored: offer the most recent sessions of the domains the command names.
       const recent = match.candidates.length
@@ -416,7 +444,16 @@ export class RouterService {
   private newTicket(sessionId: string, content: string): Ticket {
     this.prune();
     const id = `rt_${randomBytes(6).toString("hex")}`;
-    const ticket: Ticket = { id, sessionId, content, clientMsgId: `router-${id}`, status: "waiting_for_session", createdAt: this.now(), waiters: new Set() };
+    const ticket: Ticket = {
+      id,
+      sessionId,
+      content,
+      clientMsgId: `router-${id}`,
+      status: "waiting_for_session",
+      createdAt: this.now(),
+      epoch: this.deps.epoch?.() ?? 0,
+      waiters: new Set(),
+    };
     this.tickets.set(id, ticket);
     return ticket;
   }
@@ -438,18 +475,34 @@ export class RouterService {
     return { ok: true };
   }
 
-  /** A turn ended in `sessionId`: settle the router message it answered, if any. */
+  /**
+   * A turn ended in `sessionId`: settle the router message it answered, if any.
+   *
+   * The answer is the assistant text after our message, up to the next
+   * message someone else sent (the web UI, the phone): what follows that
+   * answers them. A message still waiting in the bridge's queue (the CLI is
+   * being restarted) has not run yet, so this result is not its answer;
+   * that is also why a send waits while anyone's message is queued there.
+   * Known limit: a resumed CLI's own notification turn that writes text
+   * right before ours could be taken for our answer.
+   */
   private settleFromHistory(sessionId: string, result: BrowserIncomingMessage): void {
-    const ticket = [...this.tickets.values()].find((t) => t.sessionId === sessionId && t.status === "sent");
+    const queued = this.queuedInBridge(sessionId);
+    const ticket = [...this.tickets.values()].find((t) => t.sessionId === sessionId && t.status === "sent" && !queued.includes(t.clientMsgId));
     if (!ticket) return;
     const history = this.deps.wsBridge.getSession(sessionId)?.messageHistory ?? [];
     const start = history.findIndex((m) => m.type === "user_message" && m.id === ticket.clientMsgId);
-    // Our message is not in the history yet: this result ends an earlier turn.
-    if (start < 0) return;
+    if (start < 0) {
+      // The bridge adds our message to the history when it is delivered, so
+      // it is gone only if the history was trimmed (over 2000 entries) since.
+      this.finish(ticket, "failed", undefined, "The message left the chat history before its turn ended: read the session with get_messages");
+      return;
+    }
     const texts: string[] = [];
     let answered = false;
     for (let i = start + 1; i < history.length; i++) {
       const entry = history[i];
+      if (entry.type === "user_message") break;
       if (entry.type === "assistant") {
         answered = true;
         const t = chatText(entry);
@@ -497,7 +550,12 @@ export class RouterService {
   }
 
   private ticketView(ticket: Ticket): TicketView {
-    const needs = !isFinal(ticket.status) ? this.needsInput(ticket.sessionId) : undefined;
+    if (ticket.status === "sent" && this.now() - (ticket.sentAt ?? ticket.createdAt) > SENT_MAX_MS) {
+      this.finish(ticket, "failed", undefined, "timeout: no answer within 6 hours (the turn may still end: read the session with get_messages)");
+    }
+    const final = isFinal(ticket.status);
+    const needs = !final ? this.needsInput(ticket.sessionId) : undefined;
+    const info = !final ? this.deps.launcher.getSession(ticket.sessionId) : undefined;
     return {
       ticket: ticket.id,
       session_id: ticket.sessionId,
@@ -505,6 +563,7 @@ export class RouterService {
       ...(ticket.reply ? { reply: truncate(ticket.reply, REPLY_MAX_CHARS) } : {}),
       ...(ticket.error ? { error: ticket.error } : {}),
       ...(needs ? { needs_input: needs } : {}),
+      ...(info ? { session_status: this.status(info) } : {}),
     };
   }
 
@@ -513,7 +572,13 @@ export class RouterService {
     const now = this.now();
     const waiting = [...this.tickets.values()].filter((t) => t.status === "waiting_for_session" && (!sessionId || t.sessionId === sessionId));
     const seen = new Set<string>();
+    const allowed = this.deps.canSend?.() ?? true;
+    const epoch = this.deps.epoch?.() ?? 0;
     for (const t of waiting) {
+      if (!allowed || t.epoch !== epoch) {
+        this.finish(t, "failed", undefined, allowed ? "Dropped: the router token was regenerated" : "Dropped: the router no longer has full access");
+        continue;
+      }
       if (now - t.createdAt > QUEUE_MAX_MS) {
         this.finish(t, "failed", undefined, "timeout: the session stayed busy for 30 minutes");
         continue;
@@ -525,7 +590,7 @@ export class RouterService {
         this.finish(t, "failed", undefined, info ? "The session was archived" : "The session no longer exists");
         continue;
       }
-      if (this.isBusy(t.sessionId) || this.inFlight(t.sessionId) || this.needsInput(t.sessionId)) continue;
+      if (this.isBusy(t.sessionId) || this.inFlight(t.sessionId) || this.needsInput(t.sessionId) || this.queuedInBridge(t.sessionId).length) continue;
       this.deliver(t);
     }
     if (![...this.tickets.values()].some((t) => t.status === "waiting_for_session")) this.stopPoll();
@@ -544,6 +609,9 @@ export class RouterService {
 
   private prune(): void {
     const now = this.now();
+    for (const t of this.tickets.values()) {
+      if (t.status === "sent" && now - (t.sentAt ?? t.createdAt) > SENT_MAX_MS) this.finish(t, "failed", undefined, "timeout: no answer within 6 hours");
+    }
     for (const [id, t] of this.tickets) {
       if (isFinal(t.status) && now - (t.doneAt ?? t.createdAt) > TICKET_TTL_MS) this.tickets.delete(id);
     }
@@ -621,10 +689,35 @@ export class RouterService {
     return !REST_PHASES.has(live.stateMachine.phase);
   }
 
-  /** A router message already sent and not answered yet. */
+  /**
+   * A router message went out moments ago and its turn has not shown up
+   * yet. Older unanswered tickets do not block: if the session is not busy
+   * by then, that answer was lost and must not lock the session forever.
+   */
   private inFlight(sessionId: string): boolean {
-    return [...this.tickets.values()].some((t) => t.sessionId === sessionId && t.status === "sent");
+    const now = this.now();
+    return [...this.tickets.values()].some((t) => t.sessionId === sessionId && t.status === "sent" && now - (t.sentAt ?? 0) < JUST_SENT_MS);
   }
+
+  /**
+   * Client ids of the user messages waiting in the bridge for the CLI to
+   * (re)connect, in order ("" for messages without one). They run before
+   * anything sent now.
+   */
+  private queuedInBridge(sessionId: string): string[] {
+    const pending = this.deps.wsBridge.getSession(sessionId)?.pendingMessages ?? [];
+    const ids: string[] = [];
+    for (const raw of pending) {
+      try {
+        const msg = JSON.parse(raw) as { type?: string; client_msg_id?: string };
+        if (msg.type === "user_message") ids.push(msg.client_msg_id ?? "");
+      } catch {
+        // Not ours to judge.
+      }
+    }
+    return ids;
+  }
+
 
   /** The tool approval or MCP question the session is stopped on, as one line. */
   private needsInput(sessionId: string): string | undefined {
