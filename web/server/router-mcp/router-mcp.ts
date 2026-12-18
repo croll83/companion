@@ -244,9 +244,14 @@ export function createRouterMcpHandler(service: RouterService, opts: RouterMcpOp
       return { result: { ok: false, error: "forbidden", message: "The router is read-only: turn on full access in Companion settings" }, ok: false, code: "forbidden" };
     }
     const t = now();
-    // Narrowest limit first: a call refused by one limit must not use up the wider ones.
-    const wait = (tool.create ? creates("create", t) : 0) || (tool.write ? writes("write", t) : 0) || anyCall("all", t);
-    if (wait) {
+    // Check every limit first and count the call only if all allow it: a
+    // refused call must not use up the slots of the other limits.
+    const wait = Math.max(anyCall("all", t, false), tool.write ? writes("write", t, false) : 0, tool.create ? creates("create", t, false) : 0);
+    if (!wait) {
+      anyCall("all", t);
+      if (tool.write) writes("write", t);
+      if (tool.create) creates("create", t);
+    } else {
       return { result: { ok: false, error: "rate_limited", message: `Too many calls: retry in ${wait} s`, retry_after_s: wait }, ok: false, code: "rate_limited" };
     }
     try {
@@ -305,8 +310,9 @@ export function createRouterMcpHandler(service: RouterService, opts: RouterMcpOp
   return async function handle(c: Context): Promise<Response> {
     const ip = socketAddress(c.env, c.req.raw) ?? "";
     if (!isTrustedRequest(ip, c.req.raw.headers)) {
-      if (!refusals(`network:${ip}`, now())) {
-        const forwarded = c.req.header("x-forwarded-for");
+      const forwarded = c.req.header("x-forwarded-for");
+      // Keyed by the forwarded client too: behind a local proxy every client shares the socket address.
+      if (!refusals(`network:${ip}:${(forwarded ?? "").slice(0, 100)}`, now())) {
         log({ ip, refused: "network", ...(forwarded ? { forwarded: forwarded.slice(0, 100) } : {}) });
       }
       return c.json({ error: "The router answers only on the tailnet" }, 403);

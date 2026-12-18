@@ -102,6 +102,8 @@ interface Ticket {
   interruptRequested?: boolean;
   /** deps.epoch() when the ticket was made. */
   epoch: number;
+  /** Someone else wrote to the session during the turn. */
+  mixed?: boolean;
   waiters: Set<() => void>;
 }
 
@@ -115,6 +117,8 @@ export interface TicketView {
   needs_input?: string;
   /** The session's status while the ticket is not final. */
   session_status?: SessionStatus;
+  /** Someone else wrote to the session during this turn: part of the reply may answer them. */
+  mixed?: boolean;
 }
 
 /** Phases with no turn running (booting CLIs included, see isBusy). */
@@ -140,6 +144,8 @@ const TICKETS_MAX = 200;
 
 export class RouterService {
   private tickets = new Map<string, Ticket>();
+  /** Last relaunch the router asked for, per session (nudgeRelaunch). */
+  private nudged = new Map<string, number>();
   private pollTimer: ReturnType<typeof setInterval> | null = null;
   private started = false;
   private readonly now: () => number;
@@ -274,7 +280,16 @@ export class RouterService {
     if (needs && input.ifBusy !== "queue") {
       return fail("needs_input", `The session is waiting for an answer in Companion: ${needs}`, { session_id: sessionId });
     }
-    const blocked = !!needs || this.isBusy(sessionId) || this.inFlight(sessionId) || this.queuedInBridge(sessionId).length > 0;
+    const queuedAhead = this.queuedInBridge(sessionId).length;
+    if (queuedAhead) this.nudgeRelaunch(sessionId);
+    const blocked = !!needs || this.isBusy(sessionId) || this.inFlight(sessionId) || queuedAhead > 0;
+    if (queuedAhead && !needs && input.ifBusy !== "queue") {
+      return fail(
+        "busy",
+        `${queuedAhead} earlier message(s) are waiting for the session's CLI to start, and run first. Try again shortly, or send with if_busy="queue".`,
+        { session_id: sessionId },
+      );
+    }
     if (blocked && input.ifBusy !== "queue") {
       return fail("busy", "The session is working on a turn. Try again later, or send with if_busy=\"queue\" to deliver it when the turn ends.", { session_id: sessionId });
     }
@@ -478,49 +493,57 @@ export class RouterService {
   /**
    * A turn ended in `sessionId`: settle the router message it answered, if any.
    *
-   * The answer is the assistant text after our message, up to the next
-   * message someone else sent (the web UI, the phone): what follows that
-   * answers them. A message still waiting in the bridge's queue (the CLI is
-   * being restarted) has not run yet, so this result is not its answer;
-   * that is also why a send waits while anyone's message is queued there.
-   * Known limit: a resumed CLI's own notification turn that writes text
-   * right before ours could be taken for our answer.
+   * The answer is the assistant text after our message, up to this result.
+   * If someone else wrote to the session meanwhile (the web UI, the phone)
+   * part of it may answer them: the ticket says so (`mixed`). History order
+   * cannot tell the two apart: a message typed while our turn runs is added
+   * to the history at once, before the rest of our answer.
+   *
+   * A message still waiting in the bridge's queue (the CLI is restarting)
+   * has not run yet, so this result is not its answer; that is also why a
+   * send waits while anyone's message is queued there.
    */
   private settleFromHistory(sessionId: string, result: BrowserIncomingMessage): void {
     const queued = this.queuedInBridge(sessionId);
-    const ticket = [...this.tickets.values()].find((t) => t.sessionId === sessionId && t.status === "sent" && !queued.includes(t.clientMsgId));
-    if (!ticket) return;
     const history = this.deps.wsBridge.getSession(sessionId)?.messageHistory ?? [];
-    const start = history.findIndex((m) => m.type === "user_message" && m.id === ticket.clientMsgId);
-    if (start < 0) {
-      // The bridge adds our message to the history when it is delivered, so
-      // it is gone only if the history was trimmed (over 2000 entries) since.
-      this.finish(ticket, "failed", undefined, "The message left the chat history before its turn ended: read the session with get_messages");
-      return;
-    }
-    const texts: string[] = [];
-    let answered = false;
-    for (let i = start + 1; i < history.length; i++) {
-      const entry = history[i];
-      if (entry.type === "user_message") break;
-      if (entry.type === "assistant") {
-        answered = true;
-        const t = chatText(entry);
-        if (t) texts.push(t);
-      }
-    }
-    const reply = texts.join("\n\n").trim();
     const data = result.type === "result" ? result.data : undefined;
-    // A result with no assistant message after ours ends something else: a
-    // resumed Claude CLI first runs a model-less turn for its own system
-    // notifications (e.g. a background shell cut off by the restart).
-    if (!answered && !data?.is_error && !ticket.interruptRequested) return;
-    if (ticket.interruptRequested) {
-      this.finish(ticket, "interrupted", reply || undefined, "The turn was interrupted");
-    } else if (data?.is_error) {
-      this.finish(ticket, "failed", reply || undefined, (data.result || data.subtype || "The turn ended with an error").toString().slice(0, 1_000));
-    } else {
-      this.finish(ticket, "done", reply || "(the session answered without text)");
+    const sent = [...this.tickets.values()].filter((t) => t.sessionId === sessionId && t.status === "sent" && !queued.includes(t.clientMsgId));
+    for (const ticket of sent) {
+      const start = history.findIndex((m) => m.type === "user_message" && m.id === ticket.clientMsgId);
+      if (start < 0) {
+        // The bridge adds our message to the history when it is delivered, so
+        // it is gone only if the history was trimmed (over 2000 entries) since.
+        this.finish(ticket, "failed", undefined, "The message left the chat history before its turn ended: read the session with get_messages");
+        continue;
+      }
+      const texts: string[] = [];
+      let answered = false;
+      let mixed = false;
+      for (let i = start + 1; i < history.length; i++) {
+        const entry = history[i];
+        if (entry.type === "user_message") {
+          if (entry.id !== ticket.clientMsgId) mixed = true;
+        } else if (entry.type === "assistant") {
+          answered = true;
+          const t = chatText(entry);
+          if (t) texts.push(t);
+        }
+      }
+      // No assistant message after ours: this result ends something else, such
+      // as the model-less turn a resumed Claude CLI runs for its own system
+      // notifications (e.g. a background shell cut off by the restart).
+      if (!answered && !data?.is_error && !ticket.interruptRequested) continue;
+      const reply = texts.join("\n\n").trim();
+      if (mixed) ticket.mixed = true;
+      if (ticket.interruptRequested) {
+        this.finish(ticket, "interrupted", reply || undefined, "The turn was interrupted");
+      } else if (data?.is_error) {
+        this.finish(ticket, "failed", reply || undefined, (data.result || data.subtype || "The turn ended with an error").toString().slice(0, 1_000));
+      } else {
+        this.finish(ticket, "done", reply || "(the session answered without text)");
+      }
+      // One result ends one turn.
+      return;
     }
   }
 
@@ -562,6 +585,7 @@ export class RouterService {
       status: ticket.status,
       ...(ticket.reply ? { reply: truncate(ticket.reply, REPLY_MAX_CHARS) } : {}),
       ...(ticket.error ? { error: ticket.error } : {}),
+      ...(ticket.mixed ? { mixed: true } : {}),
       ...(needs ? { needs_input: needs } : {}),
       ...(info ? { session_status: this.status(info) } : {}),
     };
@@ -590,7 +614,11 @@ export class RouterService {
         this.finish(t, "failed", undefined, info ? "The session was archived" : "The session no longer exists");
         continue;
       }
-      if (this.isBusy(t.sessionId) || this.inFlight(t.sessionId) || this.needsInput(t.sessionId) || this.queuedInBridge(t.sessionId).length) continue;
+      if (this.queuedInBridge(t.sessionId).length) {
+        this.nudgeRelaunch(t.sessionId);
+        continue;
+      }
+      if (this.isBusy(t.sessionId) || this.inFlight(t.sessionId) || this.needsInput(t.sessionId)) continue;
       this.deliver(t);
     }
     if (![...this.tickets.values()].some((t) => t.status === "waiting_for_session")) this.stopPoll();
@@ -697,6 +725,23 @@ export class RouterService {
   private inFlight(sessionId: string): boolean {
     const now = this.now();
     return [...this.tickets.values()].some((t) => t.sessionId === sessionId && t.status === "sent" && now - (t.sentAt ?? 0) < JUST_SENT_MS);
+  }
+
+  /**
+   * Messages wait in the bridge for a CLI that is not running: ask for the
+   * relaunch that delivers them (the orchestrator dedupes the request), with
+   * a fresh budget like a deliberate message gets. Nothing else would start
+   * it until someone opened the session in the browser.
+   */
+  private nudgeRelaunch(sessionId: string): void {
+    if (this.deps.launcher.isAlive(sessionId)) return;
+    // At most once a minute: the queue poll runs every 5 s, and a CLI that
+    // cannot start must not be relaunched in a loop.
+    const now = this.now();
+    if (now - (this.nudged.get(sessionId) ?? -Infinity) < 60_000) return;
+    this.nudged.set(sessionId, now);
+    this.deps.resetRelaunchBudget?.(sessionId);
+    companionBus.emit("session:relaunch-needed", { sessionId });
   }
 
   /**

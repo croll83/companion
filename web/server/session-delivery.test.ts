@@ -127,6 +127,38 @@ describe("deliverUserMessage", () => {
     expect(resetRelaunchBudget).not.toHaveBeenCalled();
   });
 
+  // The router MCP passes its own id so it can later find the message (and
+  // the answer after it) in the history: the id must reach the bridge, with
+  // or without media, and end up as the history entry's id.
+  it("passes opts.clientMsgId to the bridge and into the history", () => {
+    const bridge = new WsBridge();
+    bridge.setStore(store);
+    alive.add("s1");
+    const inject = vi.spyOn(bridge, "injectUserMessage");
+
+    expect(deliverUserMessage({ launcher, wsBridge: bridge }, "s1", "route me", undefined, { clientMsgId: "router-1" }))
+      .toEqual({ ok: true, delivery: "sent" });
+    expect(inject).toHaveBeenLastCalledWith("s1", "route me", undefined, { clientMsgId: "router-1" });
+    const entry = bridge.getSession("s1")!.messageHistory.find((m) => m.type === "user_message") as { id?: string } | undefined;
+    expect(entry?.id).toBe("router-1");
+
+    const media = { name: "a.png", media_type: "image/png", data: "AAAA" };
+    deliverUserMessage({ launcher, wsBridge: bridge }, "s1", "with image", media, { clientMsgId: "router-2" });
+    expect(inject).toHaveBeenLastCalledWith("s1", "with image", media, { clientMsgId: "router-2" });
+  });
+
+  // Without an id, media still goes through as the third argument.
+  it("passes media without a clientMsgId", () => {
+    const bridge = new WsBridge();
+    bridge.setStore(store);
+    alive.add("s1");
+    const inject = vi.spyOn(bridge, "injectUserMessage");
+    const media = { name: "a.png", media_type: "image/png", data: "AAAA" };
+
+    deliverUserMessage({ launcher, wsBridge: bridge }, "s1", "pic", media);
+    expect(inject).toHaveBeenLastCalledWith("s1", "pic", media);
+  });
+
   it("refuses unknown and archived sessions", () => {
     const bridge = new WsBridge();
     expect(deliverUserMessage({ launcher, wsBridge: bridge }, "nope", "x")).toEqual({ ok: false, status: 404, error: "Session not found" });

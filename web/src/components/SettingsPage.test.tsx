@@ -99,6 +99,14 @@ vi.mock("../analytics.js", () => ({
   setTelemetryPreferenceEnabled: (...args: unknown[]) => mockTelemetry.setTelemetryPreferenceEnabled(...args),
 }));
 
+// The Router MCP panel loads its own view and is tested in
+// RouterMcpSettings.test.tsx. It is stubbed here because its own "Save" and
+// "Show" buttons would make this page's getByRole queries ambiguous; the
+// test "renders the Router MCP section" checks the page still mounts it.
+vi.mock("./RouterMcpSettings.js", () => ({
+  RouterMcpSettings: () => <div data-testid="router-mcp-panel">Router MCP panel</div>,
+}));
+
 vi.mock("../store.js", () => {
   const useStoreFn = (selector: (state: MockStoreState) => unknown) => selector(mockState);
   useStoreFn.getState = () => mockState;
@@ -161,6 +169,15 @@ describe("SettingsPage", () => {
     expect(mockApi.getSettings).toHaveBeenCalledTimes(1);
     await screen.findByText("Anthropic key configured");
     expect(screen.getByDisplayValue("claude-sonnet-4-6")).toBeInTheDocument();
+  });
+
+  // The Router MCP section (server/router-mcp/) has its own heading and
+  // mounts its panel, so it is reachable from Settings.
+  it("renders the Router MCP section", async () => {
+    render(<SettingsPage />);
+    await screen.findByText("Anthropic key configured");
+    expect(screen.getByRole("heading", { name: "Router MCP" })).toBeInTheDocument();
+    expect(screen.getByTestId("router-mcp-panel")).toBeInTheDocument();
   });
 
   // When a key is already configured, the input shows masked dots (••••) to

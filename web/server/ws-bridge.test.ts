@@ -1270,6 +1270,66 @@ describe("Browser handlers", () => {
     expect(sent.timestamp).toBe(stored!.timestamp);
   });
 
+  // The router MCP injects with its own id so it can later find its message
+  // (and the answer after it) in the history: that id must become the
+  // history entry's id instead of a generated "user-<ts>-<n>" one.
+  it("injectUserMessage with clientMsgId uses it as the history id", () => {
+    mockExecSync.mockImplementation(() => { throw new Error("not a git repo"); });
+    const cli = makeCliSocket("s1");
+    bridge.handleCLIOpen(cli, "s1");
+
+    bridge.injectUserMessage("s1", "from the router", undefined, { clientMsgId: "router-abc" });
+    bridge.injectUserMessage("s1", "no id");
+
+    const users = bridge.getSession("s1")!.messageHistory.filter((m) => m.type === "user_message") as
+      { content: string; id?: string }[];
+    expect(users.find((m) => m.content === "from the router")?.id).toBe("router-abc");
+    expect(users.find((m) => m.content === "no id")?.id).toMatch(/^user-/);
+
+    // An unknown session is not created by an injection (delivery creates it first).
+    bridge.injectUserMessage("missing", "lost", undefined, { clientMsgId: "router-x" });
+    expect(bridge.getSession("missing")).toBeUndefined();
+  });
+
+  // The router's "interrupt" tool needs a boolean: false when the bridge does
+  // not know the session (nothing to stop), true after routing the same
+  // interrupt the browser's Stop button sends to a connected CLI.
+  it("injectInterrupt: false for an unknown session, routes an interrupt to a connected CLI", () => {
+    mockExecSync.mockImplementation(() => { throw new Error("not a git repo"); });
+    expect(bridge.injectInterrupt("missing")).toBe(false);
+    expect(bridge.getSession("missing")).toBeUndefined();
+
+    const cli = makeCliSocket("s1");
+    bridge.handleCLIOpen(cli, "s1");
+    cli.send.mockClear();
+
+    expect(bridge.injectInterrupt("s1")).toBe(true);
+    const sent = cli.send.mock.calls.map(([arg]: [string]) => JSON.parse(arg.trim()));
+    expect(sent.some((m: any) => m.type === "control_request" && m.request?.subtype === "interrupt")).toBe(true);
+  });
+
+  // A known session whose CLI is not connected must refuse the interrupt
+  // (false) and queue nothing: a queued interrupt would be delivered by the
+  // next relaunch into whatever turn runs then, stopping the wrong work.
+  it("injectInterrupt: false for a known session with a disconnected CLI, nothing queued", () => {
+    mockExecSync.mockImplementation(() => { throw new Error("not a git repo"); });
+    const session = bridge.getOrCreateSession("s1");
+    expect(bridge.isCliConnected("s1")).toBe(false);
+
+    expect(bridge.injectInterrupt("s1")).toBe(false);
+    expect(session.pendingMessages).toEqual([]);
+
+    // Same after a CLI that was connected has gone away.
+    const cli = makeCliSocket("s1");
+    bridge.handleCLIOpen(cli, "s1");
+    bridge.handleCLIClose(cli);
+    cli.send.mockClear();
+    expect(bridge.isCliConnected("s1")).toBe(false);
+    expect(bridge.injectInterrupt("s1")).toBe(false);
+    expect(bridge.getSession("s1")!.pendingMessages).toEqual([]);
+    expect(cli.send).not.toHaveBeenCalled();
+  });
+
   it("does not emit a refusal for a normal assistant turn", async () => {
     mockExecSync.mockImplementation(() => { throw new Error("not a git repo"); });
     const browser = makeBrowserSocket("s1");
