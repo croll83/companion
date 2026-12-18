@@ -1,5 +1,33 @@
 # Changelog
 
+## [1.19.0](https://github.com/croll83/companion/compare/the-companion-v1.18.0...the-companion-v1.19.0) (2026-12-18)
+
+
+### Features
+
+* **android:** let Meta Display wrap and scroll chat paragraphs ([b1d8bfc](https://github.com/croll83/companion/commit/b1d8bfc5e2574d982f61d06c30e022493a2fc244))
+* **android:** let Meta Display wrap and scroll chat paragraphs ([3ead4d7](https://github.com/croll83/companion/commit/3ead4d78d8939ed85abfed9063fae415931e7395))
+* **android:** style display actions for reading, dictation and lists ([357918a](https://github.com/croll83/companion/commit/357918a9c9076676773744ed3d9f0ad1a74d140a))
+* **android:** style display actions for reading, dictation and lists ([0e4dd45](https://github.com/croll83/companion/commit/0e4dd45b50b1c5b22aa2330fe35a996d47a82de9))
+* **codex:** check that an updated Codex CLI starts, and go back if it does not ([6f111ec](https://github.com/croll83/companion/commit/6f111ecc5b85e5b97939199a1013de463938241a))
+* **router:** router MCP for assistants on the tailnet ([a23a8c2](https://github.com/croll83/companion/commit/a23a8c2c6c82c2168b74617e037727feae651d1d))
+* **router:** router MCP for assistants on the tailnet ([4aa4478](https://github.com/croll83/companion/commit/4aa44786f54eb6c36cab5e718a4e76d3a019a0d2))
+
+
+### Bug Fixes
+
+* **android:** isolate glasses voice launches and confirm list navigation ([4285a03](https://github.com/croll83/companion/commit/4285a039bfbf87e4a09c6c5759dec4cb2e1aaac3))
+* **android:** isolate glasses voice launches and confirm list navigation ([5b4c289](https://github.com/croll83/companion/commit/5b4c28968868025260054a36af120e3249ed9a99))
+* **android:** reduce display latency and restore navigation and voice relaunch ([e89b56f](https://github.com/croll83/companion/commit/e89b56f5cf0b1fe343c6688329238f73453f3aca))
+* **android:** reduce display latency and restore navigation and voice relaunch ([4420aa5](https://github.com/croll83/companion/commit/4420aa59884c736c3de8f56a4d7d8ef0a20970c9))
+* **android:** separate native display controls and improve reading spacing ([c7cbbba](https://github.com/croll83/companion/commit/c7cbbbac816a7a19e478503c9ea90be7aae36f2d))
+* **codex:** keep the conversation across relaunches and check CLI updates before using them ([9a7ba4a](https://github.com/croll83/companion/commit/9a7ba4a498be846b8132b2a79dda75c5b3234d77))
+* **codex:** one relaunch at a time, and never swap a conversation for an empty one ([b31e1ad](https://github.com/croll83/companion/commit/b31e1ad9c22dfccaa81a65d90c50b655d746b27c))
+* **codex:** start again on codex-cli 0.178 and keep the conversation when a launch fails ([0cda783](https://github.com/croll83/companion/commit/0cda783c59994e3a115846ca15f860ed241b1ca4))
+* **codex:** start again on codex-cli 0.178 and keep the conversation when a launch fails ([3f73e47](https://github.com/croll83/companion/commit/3f73e4775aa4d04af86a1badb0125f812c953ccb))
+* **router:** answers from the right turn, bounded tickets, tighter settings access ([8601cdb](https://github.com/croll83/companion/commit/8601cdb15de184d0b32e06e6c1135dbc83baa855))
+* **router:** whole-turn replies flagged mixed, relaunch for stuck queues, fair rate limits ([cb1fceb](https://github.com/croll83/companion/commit/cb1fceb6a37475759d65428f83c0103671a1ad71))
+
 ## [1.18.0](https://github.com/croll83/companion/compare/the-companion-v1.17.1...the-companion-v1.18.0) (2026-12-15)
 
 
