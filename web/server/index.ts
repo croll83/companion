@@ -1,5 +1,6 @@
 // Must stay first: timestamps every console line (see log-timestamps.ts).
 import "./log-timestamps.js";
+import { isDirectLocalRequest, socketAddress } from "./network-trust.js";
 process.env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS = "1";
 
 // Enrich process PATH at startup so binary resolution and `which` calls can find
@@ -212,10 +213,8 @@ app.get("/manifest.json", (c) => {
     manifest.start_url = `/?token=${authCookie}`;
   } else {
     // Localhost bypass — always embed the token for same-machine installs
-    const bunServer = c.env as { requestIP?: (req: Request) => { address: string } | null };
-    const ip = bunServer?.requestIP?.(c.req.raw);
-    const addr = ip?.address ?? "";
-    if (addr === "127.0.0.1" || addr === "::1" || addr === "::ffff:127.0.0.1") {
+    // (not for requests relayed by a local reverse proxy: isDirectLocalRequest)
+    if (isDirectLocalRequest(socketAddress(c.env, c.req.raw), c.req.raw.headers)) {
       manifest.start_url = `/?token=${getToken()}`;
     }
   }
@@ -264,17 +263,21 @@ const fetchHandler = async (req: Request, server: AnyBunServer): Promise<Respons
     // Helper: check if request is from localhost (same machine)
     const reqIp = server.requestIP(req);
     const reqAddr = reqIp?.address ?? "";
-    const isLocalhost = reqAddr === "127.0.0.1" || reqAddr === "::1" || reqAddr === "::ffff:127.0.0.1";
+    // Same machine and not relayed by a local reverse proxy (network-trust.ts).
+    const isLocalhost = isDirectLocalRequest(reqAddr, req.headers);
+    // The brain and private-MCP proxies below are "this machine only": a
+    // relayed request gets a non-address so their loopback check refuses it.
+    const localAddr = isLocalhost ? reqAddr : "relayed";
 
     // ── Embedded brains' MCP proxy — before Hono's auth: loopback + brn_ token (brain-proxy.ts)
     if (url.pathname.startsWith("/brains/")) {
-      const proxied = await handleBrainProxy(req, reqAddr);
+      const proxied = await handleBrainProxy(req, localAddr);
       if (proxied) return proxied;
     }
 
     // ── Private MCP servers' proxy and OAuth callback — before Hono's auth: loopback + mca_ token (mcp-auth-proxy.ts)
     if (url.pathname.startsWith("/mcp-auth/") || url.pathname === MCP_AUTH_CALLBACK_PATH) {
-      const proxied = await handleMcpAuthProxy(req, reqAddr);
+      const proxied = await handleMcpAuthProxy(req, localAddr);
       if (proxied) return proxied;
     }
 

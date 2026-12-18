@@ -106,3 +106,20 @@ export function isTrustedRequest(socketAddress: string | undefined, headers: Hea
   if (!socketAddress || !isTrustedNetworkAddress(socketAddress)) return false;
   return forwardedAddresses(headers).every(isTrustedNetworkAddress);
 }
+
+/** Loopback socket addresses as Bun reports them. */
+const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
+
+/**
+ * A request made on this machine directly, not relayed: the socket peer is
+ * loopback and no forwarding header names another client. Companion lets
+ * these in without a token (same user, same machine). A reverse proxy or
+ * tunnel on this host also connects from loopback, but on behalf of remote
+ * clients, and adds a forwarding header (nginx: X-Forwarded-For/X-Real-IP,
+ * cloudflared: Cf-Connecting-Ip): those requests must show a token.
+ * Even an empty or unparseable forwarding header counts as relayed.
+ */
+export function isDirectLocalRequest(socketAddress: string | undefined, headers: Headers): boolean {
+  if (!socketAddress || !LOOPBACK.has(socketAddress)) return false;
+  return !FORWARDING_HEADERS.some((name) => headers.has(name));
+}

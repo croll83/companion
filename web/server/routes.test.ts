@@ -4657,3 +4657,53 @@ describe("session folder and domain routes", () => {
     expect(await (await app.request("/api/chrome-browsers")).json()).toEqual({ browsers: [], error: "Chrome off" });
   });
 });
+
+// ---------------------------------------------------------------------------
+// Localhost bypass vs a local reverse proxy
+// ---------------------------------------------------------------------------
+
+describe("localhost bypass and reverse proxies", () => {
+  // The auth middleware lets same-machine requests in without a token. A
+  // reverse proxy on this host (nginx in front of the public name) also
+  // connects from 127.0.0.1, but for remote clients, and adds forwarding
+  // headers: such requests must not get the bypass (nor /auth/auto's token).
+  const loopback = { requestIP: () => ({ address: "127.0.0.1" }) };
+
+  beforeEach(async () => {
+    const { verifyToken } = await import("./auth-manager.js");
+    (verifyToken as ReturnType<typeof vi.fn>).mockImplementation(() => false);
+  });
+  afterEach(async () => {
+    const { verifyToken } = await import("./auth-manager.js");
+    (verifyToken as ReturnType<typeof vi.fn>).mockImplementation(() => true);
+  });
+
+  it("lets a direct loopback request in without a token", async () => {
+    const res = await app.request("/api/sessions", {}, loopback);
+    expect(res.status).toBe(200);
+  });
+
+  it.each([
+    ["x-forwarded-for", "100.101.102.103"],
+    ["x-real-ip", "192.168.1.50"],
+    ["cf-connecting-ip", "203.0.113.9"],
+    ["forwarded", "for=198.51.100.7"],
+  ])("refuses a loopback request relayed with %s and no token", async (header, value) => {
+    const res = await app.request("/api/sessions", { headers: { [header]: value } }, loopback);
+    expect(res.status).toBe(401);
+  });
+
+  it("gives /auth/auto's token only to direct local requests", async () => {
+    const direct = await (await app.request("/api/auth/auto", {}, loopback)).json();
+    expect(direct.ok).toBe(true);
+    const relayed = await (await app.request("/api/auth/auto", { headers: { "x-forwarded-for": "100.101.102.103" } }, loopback)).json();
+    expect(relayed).toEqual({ ok: false });
+  });
+
+  it("still accepts a relayed request that shows a valid token", async () => {
+    const { verifyToken } = await import("./auth-manager.js");
+    (verifyToken as ReturnType<typeof vi.fn>).mockImplementation((t: string | null) => t === "good");
+    const res = await app.request("/api/sessions", { headers: { "x-forwarded-for": "100.101.102.103", authorization: "Bearer good" } }, loopback);
+    expect(res.status).toBe(200);
+  });
+});

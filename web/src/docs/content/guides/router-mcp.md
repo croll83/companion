@@ -37,7 +37,7 @@ Store the token as a secret of the one profile that should use it: any client ho
 
 ## Security
 
-- **Its own token.** The router never accepts the main Companion token, and the caller never sees it. The main API's localhost exception does not apply: a request relayed by a local reverse proxy still needs the router token.
+- **Its own token.** The router never accepts the main Companion token, and the caller never sees it. Requests from this machine need it too.
 - **Tailnet only.** Requests must come from loopback or a Tailscale address, and so must every address in forwarding headers (`X-Forwarded-For` and similar). A public domain in front of Companion cannot reach the router.
 - **What Full means.** There is no tool to delete or archive sessions, change settings or restart Companion. But sessions the router creates run tools without asking (like sessions created in the UI), and `cwd` can be any existing folder: with Full access the caller can have commands run on this host as your user. Give the token only to a client you trust that much.
 - **Settings stay on the tailnet.** **Settings → Router MCP** (and `/api/router-mcp`) answers only when the browser and any proxy in between are on loopback or the tailnet, because it shows the token.

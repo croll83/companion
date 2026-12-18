@@ -4,6 +4,7 @@ import {
   isTailscaleIPv4,
   isTrustedNetworkAddress,
   isTrustedRequest,
+  isDirectLocalRequest,
   socketAddress,
 } from "./network-trust.js";
 
@@ -95,5 +96,29 @@ describe("socketAddress", () => {
     expect(socketAddress({ requestIP: () => ({ address: "100.64.0.1" }) }, req)).toBe("100.64.0.1");
     expect(socketAddress({ requestIP: () => null }, req)).toBeUndefined();
     expect(socketAddress(undefined, req)).toBeUndefined();
+  });
+});
+
+describe("isDirectLocalRequest", () => {
+  // Same machine and not relayed: only then does Companion skip the token.
+  // A local reverse proxy connects from loopback too, but adds forwarding
+  // headers on behalf of remote clients.
+  it("accepts loopback peers with no forwarding header", () => {
+    for (const addr of ["127.0.0.1", "::1", "::ffff:127.0.0.1"]) {
+      expect(isDirectLocalRequest(addr, new Headers())).toBe(true);
+    }
+  });
+
+  it("refuses non-loopback or missing peers", () => {
+    expect(isDirectLocalRequest("100.64.0.1", new Headers())).toBe(false);
+    expect(isDirectLocalRequest("192.168.1.5", new Headers())).toBe(false);
+    expect(isDirectLocalRequest(undefined, new Headers())).toBe(false);
+  });
+
+  it("refuses loopback peers that carry any forwarding header, even a loopback or empty one", () => {
+    for (const name of ["x-forwarded-for", "x-real-ip", "cf-connecting-ip", "true-client-ip", "forwarded"]) {
+      expect(isDirectLocalRequest("127.0.0.1", new Headers({ [name]: "127.0.0.1" }))).toBe(false);
+      expect(isDirectLocalRequest("127.0.0.1", new Headers({ [name]: "" }))).toBe(false);
+    }
   });
 });

@@ -54,6 +54,8 @@ the-companion logs
 
 All endpoints require `Authorization: Bearer YOUR_TOKEN` header.
 
+Requests made directly on the Companion machine (from `127.0.0.1` or `::1`, with no forwarding header) are accepted without a token. A reverse proxy or tunnel on the same machine also connects from loopback, but for remote clients: any request carrying `X-Forwarded-For`, `X-Real-IP`, `Forwarded`, `CF-Connecting-IP` or `True-Client-IP` needs the token (header, `companion_auth` cookie, or `?token=` for WebSockets), and `/api/auth/auto` does not hand it out. Configure your proxy to add `X-Forwarded-For` (nginx: `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`).
+
 The built-in `companion` MCP server of each session uses its own token (`cmcp_…`). That token identifies the session and opens only the wake-up, agent and run routes its tools use. Companion's auth token (`COMPANION_AUTH_TOKEN`) is not passed to Claude Code or Codex. See [Companion MCP tools](#/docs/guides/companion-mcp).
 
 The [router MCP](#/docs/guides/router-mcp) at `/mcp` (outside `/api`) has its own token too (`crt_…`, from **Settings → Router MCP**), answers only on loopback and the tailnet, and never accepts the main token.
