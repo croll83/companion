@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { isDirectLocalRequest, socketAddress } from "./network-trust.js";
 import { loadCodexCache, pickerModels } from "./codex-models.js";
 import { getCookie, setCookie } from "hono/cookie";
 import { streamSSE } from "hono/streaming";
@@ -119,11 +120,11 @@ export function createRoutes(
   // Check if the request comes from localhost (same machine as the server).
   // Uses Bun's requestIP which returns the actual TCP source address.
   // Returns false in test environments where c.env is not a Bun server.
+  // A request relayed by a local reverse proxy (nginx, a tunnel) also comes
+  // from loopback but carries forwarding headers: it is not a local user and
+  // needs the token like any remote client (isDirectLocalRequest).
   function isLocalhostRequest(c: { env: unknown; req: { raw: Request } }): boolean {
-    const bunServer = c.env as { requestIP?: (req: Request) => { address: string } | null };
-    const ip = bunServer?.requestIP?.(c.req.raw);
-    const addr = ip?.address ?? "";
-    return addr === "127.0.0.1" || addr === "::1" || addr === "::ffff:127.0.0.1";
+    return isDirectLocalRequest(socketAddress(c.env, c.req.raw), c.req.raw);
   }
 
   api.get("/auth/auto", (c) => {

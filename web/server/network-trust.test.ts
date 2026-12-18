@@ -4,6 +4,7 @@ import {
   isTailscaleIPv4,
   isTrustedNetworkAddress,
   isTrustedRequest,
+  isDirectLocalRequest,
   socketAddress,
 } from "./network-trust.js";
 
@@ -95,5 +96,48 @@ describe("socketAddress", () => {
     expect(socketAddress({ requestIP: () => ({ address: "100.64.0.1" }) }, req)).toBe("100.64.0.1");
     expect(socketAddress({ requestIP: () => null }, req)).toBeUndefined();
     expect(socketAddress(undefined, req)).toBeUndefined();
+  });
+});
+
+describe("isDirectLocalRequest", () => {
+  // Same machine, not relayed, and not a web page: only then does Companion
+  // skip the token. Each refusal below is a way someone else could look local.
+  const req = (url = "http://localhost:3456/api/sessions", headers: Record<string, string> = {}) => new Request(url, { headers });
+
+  it("accepts loopback peers (127.0.0.0/8, ::1, mapped) asking for a loopback name", () => {
+    for (const addr of ["127.0.0.1", "127.0.1.1", "::1", "::ffff:127.0.0.1"]) {
+      expect(isDirectLocalRequest(addr, req())).toBe(true);
+    }
+    for (const url of ["http://127.0.0.1:3456/", "http://[::1]:3456/", "http://app.localhost:3456/"]) {
+      expect(isDirectLocalRequest("127.0.0.1", req(url))).toBe(true);
+    }
+  });
+
+  it("refuses non-loopback or missing peers", () => {
+    expect(isDirectLocalRequest("100.64.0.1", req())).toBe(false);
+    expect(isDirectLocalRequest("192.168.1.5", req())).toBe(false);
+    expect(isDirectLocalRequest(undefined, req())).toBe(false);
+    expect(isDirectLocalRequest("", req())).toBe(false);
+  });
+
+  it("refuses loopback peers that carry any forwarding header, even a loopback or empty one", () => {
+    // A reverse proxy or tunnel on this host relays remote clients from loopback.
+    for (const name of ["x-forwarded-for", "x-real-ip", "cf-connecting-ip", "true-client-ip", "forwarded"]) {
+      expect(isDirectLocalRequest("127.0.0.1", req(undefined, { [name]: "127.0.0.1" }))).toBe(false);
+      expect(isDirectLocalRequest("127.0.0.1", req(undefined, { [name]: "" }))).toBe(false);
+    }
+  });
+
+  it("refuses a Host that is not a loopback name (DNS rebinding, a proxy that keeps the Host)", () => {
+    expect(isDirectLocalRequest("127.0.0.1", req("http://evil.example:3456/api/auth/auto"))).toBe(false);
+    expect(isDirectLocalRequest("127.0.0.1", req("http://100.64.0.2:3456/"))).toBe(false);
+  });
+
+  it("refuses requests a web page from another origin sent through this machine's browser", () => {
+    expect(isDirectLocalRequest("127.0.0.1", req(undefined, { origin: "https://evil.example" }))).toBe(false);
+    expect(isDirectLocalRequest("127.0.0.1", req(undefined, { origin: "null" }))).toBe(false);
+    // The Companion page itself (any localhost port, e.g. the Vite dev server) is fine.
+    expect(isDirectLocalRequest("127.0.0.1", req(undefined, { origin: "http://localhost:3456" }))).toBe(true);
+    expect(isDirectLocalRequest("127.0.0.1", req(undefined, { origin: "http://localhost:5174" }))).toBe(true);
   });
 });
