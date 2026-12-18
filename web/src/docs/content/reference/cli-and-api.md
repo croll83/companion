@@ -56,6 +56,14 @@ All endpoints require `Authorization: Bearer YOUR_TOKEN` header.
 
 The built-in `companion` MCP server of each session uses its own token (`cmcp_…`). That token identifies the session and opens only the wake-up, agent and run routes its tools use. Companion's auth token (`COMPANION_AUTH_TOKEN`) is not passed to Claude Code or Codex. See [Companion MCP tools](#/docs/guides/companion-mcp).
 
+The [router MCP](#/docs/guides/router-mcp) at `/mcp` (outside `/api`) has its own token too (`crt_…`, from **Settings → Router MCP**), answers only on loopback and the tailnet, and never accepts the main token.
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/api/router-mcp` | Router settings: `mode` (`off`, `read`, `full`), `caller`, `token`, `url` |
+| `PUT` | `/api/router-mcp` | Change `mode` and/or `caller` |
+| `POST` | `/api/router-mcp/regenerate` | New router token; the old one stops working |
+
 ### Sessions
 
 | Method | Endpoint | Description |

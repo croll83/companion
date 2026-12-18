@@ -8,6 +8,7 @@ import { getSettings, updateSettings } from "../settings-manager.js";
 import * as staging from "../linear-staging.js";
 import { getOAuthConnection, createOAuthConnection } from "../linear-oauth-connections.js";
 import { isTrustedRequest, socketAddress } from "../network-trust.js";
+import { createRateLimiter } from "../rate-limit.js";
 import { accessDenied, agentAccessLevel, mcpCallerOf, sessionAccessLevel } from "../companion-mcp-auth.js";
 import { isPathWithin } from "../path-scope.js";
 import { GLOBAL_DOMAIN, getDomain } from "../domain-store.js";
@@ -658,20 +659,6 @@ const WEBHOOK_RATE_WINDOW_MS = 60_000;
 /** Largest webhook body accepted (the input ends up in the prompt). */
 const WEBHOOK_MAX_BODY_BYTES = 256 * 1024;
 
-/** Fixed-window counter per key; returns seconds to wait, or 0 if allowed. */
-function createRateLimiter(limit: number, windowMs: number) {
-  const hits = new Map<string, number[]>();
-  return (key: string, now = Date.now()): number => {
-    const recent = (hits.get(key) ?? []).filter((t) => now - t < windowMs);
-    if (recent.length >= limit) {
-      hits.set(key, recent);
-      return Math.max(1, Math.ceil((windowMs - (now - recent[0])) / 1000));
-    }
-    recent.push(now);
-    hits.set(key, recent);
-    return 0;
-  };
-}
 
 /** The `input` of a webhook call: JSON `{"input": "..."}` or a plain-text body. */
 async function readWebhookInput(c: Context): Promise<{ input?: string } | { tooLarge: true }> {
