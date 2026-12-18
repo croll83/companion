@@ -1,5 +1,4 @@
 import { getName } from "../session-names.js";
-import type { BrowserIncomingMessage } from "../session-types.js";
 import type { Hono } from "hono";
 import {
   mkdtempSync,
