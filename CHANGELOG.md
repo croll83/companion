@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.19.1](https://github.com/croll83/companion/compare/the-companion-v1.19.0...the-companion-v1.19.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* **auth:** localhost bypass only for direct requests from this machine ([64f5b26](https://github.com/croll83/companion/commit/64f5b2668dfdcd41d5b8947d45a9562d85e104aa))
+* **auth:** localhost bypass only for this machine's own requests, not web pages ([86451f5](https://github.com/croll83/companion/commit/86451f508c54b3c9c5133e2b5858641b79e84865))
+* **auth:** no localhost bypass for requests relayed by a local reverse proxy ([f90265b](https://github.com/croll83/companion/commit/f90265bfac5f04bd2d09007b45fde29d0f30c19f))
+
 ## [1.19.0](https://github.com/croll83/companion/compare/the-companion-v1.18.0...the-companion-v1.19.0) (2026-12-18)
 
 
