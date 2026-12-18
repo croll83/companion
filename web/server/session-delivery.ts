@@ -35,7 +35,14 @@ export type DeliveryResult =
  * back, so the full context is kept. Archived sessions are refused, like
  * the orchestrator refuses to relaunch them.
  */
-export function deliverUserMessage(deps: DeliveryDeps, sessionId: string, content: string, media?: MessageMedia): DeliveryResult {
+export function deliverUserMessage(
+  deps: DeliveryDeps,
+  sessionId: string,
+  content: string,
+  media?: MessageMedia,
+  /** Becomes the message's id in the history, so a channel can find its own message (and its answer). */
+  opts: { clientMsgId?: string } = {},
+): DeliveryResult {
   const info = deps.launcher.getSession(sessionId);
   if (!info) return { ok: false, status: 404, error: "Session not found" };
   if (info.archived) return { ok: false, status: 409, error: "Session is archived" };
@@ -47,7 +54,8 @@ export function deliverUserMessage(deps: DeliveryDeps, sessionId: string, conten
   }
   const alive = deps.launcher.isAlive(sessionId);
   if (!alive) deps.resetRelaunchBudget?.(sessionId);
-  if (media) deps.wsBridge.injectUserMessage(sessionId, content, media);
+  if (opts.clientMsgId) deps.wsBridge.injectUserMessage(sessionId, content, media, opts);
+  else if (media) deps.wsBridge.injectUserMessage(sessionId, content, media);
   else deps.wsBridge.injectUserMessage(sessionId, content);
   if (alive) return { ok: true, delivery: "sent" };
 

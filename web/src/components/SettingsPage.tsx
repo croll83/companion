@@ -8,6 +8,7 @@ import { CompanionMcpToggle, PromptSuggestionsToggle } from "./CompanionMcpToggl
 import { LocalLlmSettings } from "./LocalLlmSettings.js";
 import { TelegramVoiceSettings, type TelegramVoiceValues } from "./TelegramVoiceSettings.js";
 import { CodexCliSettings } from "./CodexCliSettings.js";
+import { RouterMcpSettings } from "./RouterMcpSettings.js";
 import { DEFAULT_CLI_BRIDGE_MODE, isCliBridgeMode, type CliBridgeMode } from "../../server/cli-bridge-mode.js";
 
 interface SettingsPageProps {
@@ -18,6 +19,7 @@ const CATEGORIES = [
   { id: "general", label: "General" },
   { id: "webhooks", label: "Webhooks" },
   { id: "authentication", label: "Authentication" },
+  { id: "router-mcp", label: "Router MCP" },
   { id: "notifications", label: "Notifications" },
   { id: "providers", label: "Providers" },
   { id: "anthropic", label: "Anthropic" },
@@ -658,6 +660,12 @@ export function SettingsPage({ embedded = false }: SettingsPageProps) {
                   </p>
                 </div>
               </div>
+            </section>
+
+            {/* Router MCP */}
+            <section id="router-mcp" ref={setSectionRef("router-mcp")}>
+              <h2 className="text-sm font-semibold text-cc-fg mb-4">Router MCP</h2>
+              <RouterMcpSettings />
             </section>
 
             {/* Notifications */}

@@ -17,7 +17,11 @@ import { cacheControlMiddleware } from "./cache-headers.js";
 import { createRoutes } from "./routes.js";
 import { registerAndroidPush } from "./android-push.js";
 import { CliLauncher } from "./cli-launcher.js";
-import { ensureGlobalDomain } from "./domain-store.js";
+import { domainDir, ensureGlobalDomain, listDomains } from "./domain-store.js";
+import * as sessionNames from "./session-names.js";
+import { RouterService } from "./router-mcp/router-service.js";
+import { createRouterMcpHandler } from "./router-mcp/router-mcp.js";
+import { getRouterConfig } from "./router-mcp/router-config.js";
 import { WsBridge } from "./ws-bridge.js";
 import { SessionStore } from "./session-store.js";
 import { WorktreeTracker } from "./worktree-tracker.js";
@@ -160,6 +164,27 @@ app.use("/api/*", cors());
 const api = createRoutes(orchestrator, launcher, wsBridge, terminalManager, prPoller, recorder, agentExecutor, linearAgentBridge, port, wakeupScheduler);
 registerAndroidPush(api);
 app.route("/api", api);
+
+// ── Router MCP — lets an assistant on the tailnet route work to sessions ────
+// Outside /api on purpose: own token, no localhost bypass (router-mcp.ts).
+const routerService = new RouterService({
+  launcher,
+  wsBridge,
+  createSession: (body) => orchestrator.createSession(body),
+  resetRelaunchBudget: (id) => orchestrator.clearAutoRelaunchCount(id),
+  listDomains: () => {
+    ensureGlobalDomain();
+    return listDomains();
+  },
+  domainDir,
+  getName: sessionNames.getName,
+  setName: sessionNames.setName,
+  caller: () => getRouterConfig().caller,
+  canSend: () => getRouterConfig().mode === "full",
+  epoch: () => getRouterConfig().createdAt,
+});
+routerService.start();
+app.all("/mcp", createRouterMcpHandler(routerService));
 
 // Dynamic manifest — embeds auth token in start_url so PWA auto-authenticates
 // on first launch. iOS gives standalone PWAs isolated storage from Safari,

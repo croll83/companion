@@ -29,6 +29,7 @@ import { registerTelegramRoutes } from "./routes/telegram-routes.js";
 import { registerGitRoutes } from "./routes/git-routes.js";
 import { registerSystemRoutes } from "./routes/system-routes.js";
 import { registerWakeupRoutes } from "./routes/wakeup-routes.js";
+import { registerRouterMcpRoutes } from "./routes/router-mcp-routes.js";
 import { isRecordingHubEnabled } from "./recording-hub/hub-config.js";
 import { registerHubRoutes } from "./recording-hub/hub-routes.js";
 import { registerLinearRoutes, fetchLinearTeamStates } from "./routes/linear-routes.js";
@@ -944,6 +945,7 @@ export function createRoutes(
   });
 
   registerPromptRoutes(api);
+  registerRouterMcpRoutes(api, { port: port ?? 3456 });
   registerSettingsRoutes(api, {
     onTimeZoneChanged: () => {
       agentExecutor?.rescheduleAll();

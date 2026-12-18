@@ -95,6 +95,7 @@ const NAV_PATHS: { group: string; paths: string[] }[] = [
       "guides/git-worktrees",
       "guides/agents",
       "guides/companion-mcp",
+      "guides/router-mcp",
       "guides/chat-webhooks",
       "guides/saved-prompts",
       "guides/linear-integration",

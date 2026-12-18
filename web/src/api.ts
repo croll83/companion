@@ -473,6 +473,15 @@ export interface ClaudeCliCheckResult {
  * subprocess-stream bug (oven-sh/bun#32743) that can drop live sessions.
  * `reason: "unknown"` means the version couldn't be parsed (reported ok=true).
  */
+/** GET /router-mcp (server/routes/router-mcp-routes.ts). */
+export interface RouterMcpView {
+  mode: "off" | "read" | "full";
+  caller: string;
+  token: string;
+  /** Address to give the MCP client (this host's tailnet IP). */
+  url: string;
+}
+
 /** GET /system/codex-cli (server/codex-cli-updater.ts CodexCliView). */
 export interface CodexCliUpdateRecord {
   at: number;
@@ -1893,6 +1902,9 @@ export const api = {
 
   // Bun runtime version check — drives the BunRuntimeAlert banner.
   getBunRuntimeCheck: () => get<BunRuntimeCheckResult>("/system/bun-runtime-check"),
+  getRouterMcp: () => get<RouterMcpView>("/router-mcp"),
+  setRouterMcp: (patch: { mode?: RouterMcpView["mode"]; caller?: string }) => put<RouterMcpView>("/router-mcp", patch),
+  regenerateRouterMcpToken: () => post<RouterMcpView>("/router-mcp/regenerate"),
   getCodexCli: () => get<CodexCliView>("/system/codex-cli"),
   setCodexAutoUpdate: (autoUpdate: boolean) => put<CodexCliView>("/system/codex-cli", { autoUpdate }),
   checkCodexCli: () => post<CodexCliView>("/system/codex-cli/check", {}),
