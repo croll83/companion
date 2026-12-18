@@ -65,7 +65,7 @@ describe("getRouterConfig", () => {
   it("loads a valid file as is and does not rewrite it", () => {
     // A valid file must survive restarts unchanged (same token, so the
     // caller keeps working) and is not rewritten (mtime/permissions kept).
-    const saved = { mode: "read", token: "crt_" + "a".repeat(43), caller: "Jarvis", createdAt: 123 };
+    const saved = { mode: "read", token: "crt_" + "a".repeat(43), caller: "Ava", createdAt: 123 };
     getRouterConfig(); // creates the folder
     writeFileSync(file, JSON.stringify(saved));
     chmodSync(file, 0o644);
@@ -114,13 +114,13 @@ describe("getRouterConfig", () => {
     // non-number createdAt -> now; a valid caller is kept (trimmed).
     vi.useFakeTimers({ now: 5000 });
     getRouterConfig();
-    writeFileSync(file, JSON.stringify({ mode: "admin", token: "abc", caller: "  Jarvis  ", createdAt: "yesterday" }));
+    writeFileSync(file, JSON.stringify({ mode: "admin", token: "abc", caller: "  Ava  ", createdAt: "yesterday" }));
     _resetRouterConfigForTest(file);
     const config = getRouterConfig();
     expect(config.mode).toBe("off");
     expect(config.token).toMatch(/^crt_/);
     expect(config.token).not.toBe("abc");
-    expect(config.caller).toBe("Jarvis");
+    expect(config.caller).toBe("Ava");
     expect(config.createdAt).toBe(5000);
     expect(readFile()).toEqual(config);
   });
@@ -181,15 +181,15 @@ describe("updateRouterConfig", () => {
   });
 
   it("trims the caller and limits it to 40 characters", () => {
-    expect(updateRouterConfig({ caller: "  Jarvis  " }).caller).toBe("Jarvis");
+    expect(updateRouterConfig({ caller: "  Ava  " }).caller).toBe("Ava");
     expect(updateRouterConfig({ caller: "x".repeat(100) }).caller).toBe("x".repeat(40));
     expect(readFile().caller).toBe("x".repeat(40));
   });
 
   it("ignores a blank caller and keeps the previous one", () => {
     // A blank name would leave forwarded messages unattributed.
-    updateRouterConfig({ caller: "Jarvis" });
-    expect(updateRouterConfig({ caller: "   " }).caller).toBe("Jarvis");
+    updateRouterConfig({ caller: "Ava" });
+    expect(updateRouterConfig({ caller: "   " }).caller).toBe("Ava");
   });
 
   it("leaves token and createdAt untouched and does not mutate the previous object", () => {
@@ -214,7 +214,7 @@ describe("regenerateRouterToken", () => {
     // on the very next check, without a restart.
     vi.useFakeTimers({ now: 1000 });
     const old = getRouterConfig();
-    updateRouterConfig({ mode: "full", caller: "Jarvis" });
+    updateRouterConfig({ mode: "full", caller: "Ava" });
     vi.setSystemTime(9000);
     const next = regenerateRouterToken();
     expect(next.token).toMatch(/^crt_/);
@@ -222,7 +222,7 @@ describe("regenerateRouterToken", () => {
     expect(next.createdAt).toBe(9000);
     // Mode and caller survive.
     expect(next.mode).toBe("full");
-    expect(next.caller).toBe("Jarvis");
+    expect(next.caller).toBe("Ava");
     expect(readFile().token).toBe(next.token);
     expect(verifyRouterToken(old.token)).toBe(false);
     expect(verifyRouterToken(next.token)).toBe(true);

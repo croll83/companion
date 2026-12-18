@@ -11,7 +11,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import "@testing-library/jest-dom";
 import type { RouterMcpView } from "../api.js";
 
-const base: RouterMcpView = { mode: "read", caller: "Jarvis", token: "tok-secret-123", url: "http://127.0.0.1:3456/mcp/router" };
+const base: RouterMcpView = { mode: "read", caller: "Ava", token: "tok-secret-123", url: "http://127.0.0.1:3456/mcp/router" };
 const mockApi = vi.hoisted(() => ({ getRouterMcp: vi.fn(), setRouterMcp: vi.fn(), regenerateRouterMcpToken: vi.fn() }));
 vi.mock("../api.js", () => ({ api: mockApi }));
 
@@ -40,7 +40,7 @@ describe("RouterMcpSettings", () => {
     expect(await screen.findByText(base.url)).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: /Read only/ })).toBeChecked();
     expect(screen.getByRole("radio", { name: /^Off/ })).not.toBeChecked();
-    expect(screen.getByLabelText("Caller name")).toHaveValue("Jarvis");
+    expect(screen.getByLabelText("Caller name")).toHaveValue("Ava");
     const snippet = screen.getByText(/mcp_servers:/);
     expect(snippet.textContent).toContain(`url: ${base.url}`);
     expect(snippet.textContent).toContain("${COMPANION_ROUTER_TOKEN}");
@@ -186,7 +186,7 @@ describe("RouterMcpSettings", () => {
 
     fireEvent.change(input, { target: { value: "   " } });
     expect(save).toBeDisabled();
-    fireEvent.change(input, { target: { value: " Jarvis " } });
+    fireEvent.change(input, { target: { value: " Ava " } });
     expect(save).toBeDisabled();
 
     fireEvent.change(input, { target: { value: "  Hermes " } });

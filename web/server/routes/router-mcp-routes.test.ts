@@ -72,20 +72,20 @@ describe("GET /api/router-mcp", () => {
 
 describe("PUT /api/router-mcp", () => {
   it("updates mode and caller, persists them and returns the new view", async () => {
-    const res = await req("/api/router-mcp", json("PUT", { mode: "full", caller: "  Jarvis " }));
+    const res = await req("/api/router-mcp", json("PUT", { mode: "full", caller: "  Ava " }));
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.mode).toBe("full");
-    expect(body.caller).toBe("Jarvis");
+    expect(body.caller).toBe("Ava");
     expect(body.url).toBe("http://100.64.0.7:4567/mcp");
     const saved = JSON.parse(readFileSync(file, "utf-8"));
     expect(saved.mode).toBe("full");
-    expect(saved.caller).toBe("Jarvis");
+    expect(saved.caller).toBe("Ava");
   });
 
   it("updates only the field that is sent", async () => {
-    await req("/api/router-mcp", json("PUT", { mode: "read", caller: "Jarvis" }));
-    expect((await (await req("/api/router-mcp", json("PUT", { mode: "full" }))).json()).caller).toBe("Jarvis");
+    await req("/api/router-mcp", json("PUT", { mode: "read", caller: "Ava" }));
+    expect((await (await req("/api/router-mcp", json("PUT", { mode: "full" }))).json()).caller).toBe("Ava");
     expect((await (await req("/api/router-mcp", json("PUT", { caller: "Bob" }))).json()).mode).toBe("full");
   });
 
@@ -137,7 +137,7 @@ describe("POST /api/router-mcp/regenerate", () => {
   it("returns a new token, invalidates the old one and keeps mode and caller", async () => {
     // Regenerating is the revoke button: the old token must stop working
     // immediately for the MCP endpoint (which checks verifyRouterToken).
-    await req("/api/router-mcp", json("PUT", { mode: "full", caller: "Jarvis" }));
+    await req("/api/router-mcp", json("PUT", { mode: "full", caller: "Ava" }));
     const old = (await (await req("/api/router-mcp")).json()).token as string;
     const res = await req("/api/router-mcp/regenerate", { method: "POST" });
     expect(res.status).toBe(200);
@@ -145,7 +145,7 @@ describe("POST /api/router-mcp/regenerate", () => {
     expect(body.token).toMatch(/^crt_/);
     expect(body.token).not.toBe(old);
     expect(body.mode).toBe("full");
-    expect(body.caller).toBe("Jarvis");
+    expect(body.caller).toBe("Ava");
     expect(body.url).toBe("http://100.64.0.7:4567/mcp");
     expect(verifyRouterToken(old)).toBe(false);
     expect(verifyRouterToken(body.token)).toBe(true);

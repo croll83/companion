@@ -213,7 +213,7 @@ describe("network check", () => {
     expect(logLines()[0].forwarded).toBe(forwarded.slice(0, 100));
   });
 
-  // Jarvis calls from another tailnet host: the Tailscale CGNAT range must be accepted.
+  // The caller is on another tailnet host: the Tailscale CGNAT range must be accepted.
   it("accepts a 100.64.x tailnet peer", async () => {
     setMode("read");
     const res = await rpc(makeApp(makeService()), { jsonrpc: "2.0", id: 7, method: "ping" }, { ip: "100.64.1.2" });

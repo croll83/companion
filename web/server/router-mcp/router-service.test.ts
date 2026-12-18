@@ -127,7 +127,7 @@ function makeWorld() {
     domainDir: (slug: string) => `/home/u/companion_domain_${slug}`,
     getName: (id: string) => names.get(id),
     setName: vi.fn((id: string, name: string) => void names.set(id, name)),
-    caller: () => "Jarvis",
+    caller: () => "Ava",
     now: () => now,
   };
 
@@ -189,7 +189,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const PREFIX = "[message from Jarvis, sent to this session through the Companion router]";
+const PREFIX = "[message from Ava, sent to this session through the Companion router]";
 
 // ── start / stop ──────────────────────────────────────────────────────────────
 
@@ -495,7 +495,7 @@ describe("sendMessage", () => {
     world.add(A);
     await service.sendMessage({ sessionId: A, text: "hi", waitS: 0, spoken: true });
     expect(world.injected[0].content).toBe(
-      "[message from Jarvis, sent to this session through the Companion router; it will be read aloud: answer briefly, in plain sentences]\nhi",
+      "[message from Ava, sent to this session through the Companion router; it will be read aloud: answer briefly, in plain sentences]\nhi",
     );
   });
 
