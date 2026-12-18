@@ -124,7 +124,7 @@ export function createRoutes(
   // from loopback but carries forwarding headers: it is not a local user and
   // needs the token like any remote client (isDirectLocalRequest).
   function isLocalhostRequest(c: { env: unknown; req: { raw: Request } }): boolean {
-    return isDirectLocalRequest(socketAddress(c.env, c.req.raw), c.req.raw.headers);
+    return isDirectLocalRequest(socketAddress(c.env, c.req.raw), c.req.raw);
   }
 
   api.get("/auth/auto", (c) => {

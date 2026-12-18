@@ -107,19 +107,45 @@ export function isTrustedRequest(socketAddress: string | undefined, headers: Hea
   return forwardedAddresses(headers).every(isTrustedNetworkAddress);
 }
 
-/** Loopback socket addresses as Bun reports them. */
-const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
+/** 127.0.0.0/8 (also IPv4-mapped) or ::1. */
+function isLoopbackAddress(addr: string): boolean {
+  const v4 = parseIPv4(unmapIPv4(addr));
+  if (v4) return v4[0] === 127;
+  const v6 = parseIPv6(addr.toLowerCase());
+  return !!v6 && v6.slice(0, 7).every((g) => g === 0) && v6[7] === 1;
+}
+
+/** A host name that can only mean this machine: localhost, *.localhost, 127.x, ::1. */
+function isLoopbackHostname(hostname: string): boolean {
+  const h = hostname.toLowerCase().replace(/^\[(.*)\]$/, "$1");
+  return h === "localhost" || h.endsWith(".localhost") || isLoopbackAddress(h);
+}
 
 /**
- * A request made on this machine directly, not relayed: the socket peer is
- * loopback and no forwarding header names another client. Companion lets
- * these in without a token (same user, same machine). A reverse proxy or
- * tunnel on this host also connects from loopback, but on behalf of remote
- * clients, and adds a forwarding header (nginx: X-Forwarded-For/X-Real-IP,
- * cloudflared: Cf-Connecting-Ip): those requests must show a token.
- * Even an empty or unparseable forwarding header counts as relayed.
+ * A request a user or program on this machine made directly to Companion.
+ * Companion lets these in without a token (same user, same machine). Every
+ * condition closes a way for someone else to look local:
+ * - the TCP peer is loopback (not the tailnet, the LAN, the internet);
+ * - no forwarding header: a reverse proxy or tunnel on this host connects
+ *   from loopback too, but on behalf of remote clients (nginx adds
+ *   X-Forwarded-For/X-Real-IP, cloudflared Cf-Connecting-Ip), even an
+ *   empty or unparseable one counts;
+ * - the Host is a loopback name: a web page that rebinds its own DNS name
+ *   to 127.0.0.1 reaches us under that name;
+ * - an Origin, if sent, is a loopback name too: any web page open in a
+ *   browser on this machine can send requests (and open WebSockets) to
+ *   127.0.0.1, and the browser marks them with the page's origin.
  */
-export function isDirectLocalRequest(socketAddress: string | undefined, headers: Headers): boolean {
-  if (!socketAddress || !LOOPBACK.has(socketAddress)) return false;
-  return !FORWARDING_HEADERS.some((name) => headers.has(name));
+export function isDirectLocalRequest(socketAddress: string | undefined, req: Request): boolean {
+  if (!socketAddress || !isLoopbackAddress(socketAddress)) return false;
+  if (FORWARDING_HEADERS.some((name) => req.headers.has(name))) return false;
+  try {
+    if (!isLoopbackHostname(new URL(req.url).hostname)) return false;
+    const origin = req.headers.get("origin");
+    // "null" (sandboxed frames, file://) does not parse and is refused.
+    if (origin !== null && !isLoopbackHostname(new URL(origin).hostname)) return false;
+  } catch {
+    return false;
+  }
+  return true;
 }

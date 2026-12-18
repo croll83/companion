@@ -214,7 +214,7 @@ app.get("/manifest.json", (c) => {
   } else {
     // Localhost bypass — always embed the token for same-machine installs
     // (not for requests relayed by a local reverse proxy: isDirectLocalRequest)
-    if (isDirectLocalRequest(socketAddress(c.env, c.req.raw), c.req.raw.headers)) {
+    if (isDirectLocalRequest(socketAddress(c.env, c.req.raw), c.req.raw)) {
       manifest.start_url = `/?token=${getToken()}`;
     }
   }
@@ -264,7 +264,7 @@ const fetchHandler = async (req: Request, server: AnyBunServer): Promise<Respons
     const reqIp = server.requestIP(req);
     const reqAddr = reqIp?.address ?? "";
     // Same machine and not relayed by a local reverse proxy (network-trust.ts).
-    const isLocalhost = isDirectLocalRequest(reqAddr, req.headers);
+    const isLocalhost = isDirectLocalRequest(reqAddr, req);
     // The brain and private-MCP proxies below are "this machine only": a
     // relayed request gets a non-address so their loopback check refuses it.
     const localAddr = isLocalhost ? reqAddr : "relayed";

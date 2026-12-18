@@ -114,7 +114,8 @@ export function LoginPage() {
 
         <p className="mt-6 text-[11px] text-cc-muted text-center leading-relaxed">
           Scan the QR code in Settings with your phone camera to authenticate,
-          or find your token in the server console.
+          or find your token in the server console. Only a direct visit to
+          localhost on the Companion machine logs in without a token.
         </p>
       </div>
     </div>

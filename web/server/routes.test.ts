@@ -4700,6 +4700,19 @@ describe("localhost bypass and reverse proxies", () => {
     expect(relayed).toEqual({ ok: false });
   });
 
+  it("refuses the bypass to a web page from another origin (browser on this machine)", async () => {
+    // With CORS open, a page could otherwise read /auth/auto's token.
+    const res = await app.request("/api/sessions", { headers: { origin: "https://evil.example" } }, loopback);
+    expect(res.status).toBe(401);
+    const auto = await (await app.request("/api/auth/auto", { headers: { origin: "https://evil.example" } }, loopback)).json();
+    expect(auto).toEqual({ ok: false });
+  });
+
+  it("refuses the bypass when the Host is not a loopback name (DNS rebinding)", async () => {
+    const auto = await (await app.request("http://evil.example/api/auth/auto", {}, loopback)).json();
+    expect(auto).toEqual({ ok: false });
+  });
+
   it("still accepts a relayed request that shows a valid token", async () => {
     const { verifyToken } = await import("./auth-manager.js");
     (verifyToken as ReturnType<typeof vi.fn>).mockImplementation((t: string | null) => t === "good");
