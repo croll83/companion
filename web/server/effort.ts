@@ -44,6 +44,10 @@ const MODEL_EFFORT_LEVELS: Record<string, EffortLevel[]> = {
   "claude-fable-5-2": ["low", "medium", "high", "xhigh", "max"],
   "claude-fable-5-1": ["low", "medium", "high", "xhigh", "max"],
   "claude-fable-5": ["low", "medium", "high", "xhigh", "max"],
+  // Probed on CLI 2.1.355 (get_settings `applied.effort`): all five applied as
+  // given, `ultra` dropped to medium. Both 5.6 models default to medium.
+  "claude-opus-5-6": ["low", "medium", "high", "xhigh", "max"],
+  "claude-sonnet-5-6": ["low", "medium", "high", "xhigh", "max"],
   "claude-opus-5-5": ["low", "medium", "high", "xhigh", "max"],
   "claude-opus-5": ["low", "medium", "high", "xhigh", "max"],
   "claude-opus-4-8": ["low", "medium", "high", "xhigh", "max"],

@@ -114,7 +114,7 @@ export function getAgentModesForBackend(backend: BackendType): ModeOption[] {
  * so the list can be reordered (e.g. Fable 5 shown first) without silently
  * changing the default to a pricier model.
  */
-export const DEFAULT_CLAUDE_MODEL = "claude-opus-5-5";
+export const DEFAULT_CLAUDE_MODEL = "claude-opus-5-6";
 
 export function getDefaultModel(backend: BackendType): string {
   return backend === "codex" ? CODEX_MODELS[0].value : DEFAULT_CLAUDE_MODEL;

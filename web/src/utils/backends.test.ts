@@ -100,7 +100,7 @@ describe("getDefaultModel", () => {
     // The default is intentionally NOT CLAUDE_MODELS[0]: the list can be
     // reordered (e.g. Fable 5 shown first) without changing the default.
     expect(getDefaultModel("claude")).toBe(DEFAULT_CLAUDE_MODEL);
-    expect(DEFAULT_CLAUDE_MODEL).toBe("claude-opus-5-5");
+    expect(DEFAULT_CLAUDE_MODEL).toBe("claude-opus-5-6");
   });
 
   it("keeps the default model selectable in the picker", () => {

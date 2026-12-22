@@ -9,7 +9,7 @@
 /** The chain, most capable first. Each refusal moves one step to the right. */
 export const REFUSAL_CHAIN = [
   "claude-fable-5-2",
-  "claude-opus-5-5",
+  "claude-opus-5-6",
   "claude-opus-4-8",
 ] as const;
 
@@ -20,11 +20,12 @@ const OFF_CHAIN_FALLBACK = REFUSAL_CHAIN[REFUSAL_CHAIN.length - 1];
 const CHAIN_ALIASES: Record<string, (typeof REFUSAL_CHAIN)[number]> = {
   "claude-fable-5": "claude-fable-5-2",
   "claude-fable-5-1": "claude-fable-5-2",
+  "claude-opus-5-5": "claude-opus-5-6",
 };
 
 const LABELS: Record<string, string> = {
   "claude-fable-5-2": "Fable 5.2",
-  "claude-opus-5-5": "Opus 5.5",
+  "claude-opus-5-6": "Opus 5.6",
   "claude-opus-4-8": "Opus 4.8",
 };
 

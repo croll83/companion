@@ -68,12 +68,12 @@ describe("RefusalBanner", () => {
     expect(screen.getByText("Cybersecurity policy")).toBeInTheDocument();
   });
 
-  it("retries a Fable refusal on Opus 5.5: switches model then re-sends the last user prompt", () => {
+  it("retries a Fable refusal on Opus 5.6: switches model then re-sends the last user prompt", () => {
     render(<RefusalBanner refusal={REFUSAL} />);
-    fireEvent.click(screen.getByRole("button", { name: /Retry with Opus 5\.5/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Retry with Opus 5\.6/ }));
 
     // 1) model switch to the fallback
-    expect(mockSendToSession).toHaveBeenCalledWith("s1", { type: "set_model", model: "claude-opus-5-5" });
+    expect(mockSendToSession).toHaveBeenCalledWith("s1", { type: "set_model", model: "claude-opus-5-6" });
     expect(mockSetSdkSessions).toHaveBeenCalledOnce();
     // 2) the LAST user prompt is re-sent (not the earlier one)
     expect(mockSendToSession).toHaveBeenCalledWith("s1", expect.objectContaining({
@@ -90,13 +90,13 @@ describe("RefusalBanner", () => {
 
   it("disables the retry button after clicking", () => {
     render(<RefusalBanner refusal={REFUSAL} />);
-    const btn = screen.getByRole("button", { name: /Retry with Opus 5\.5/ });
+    const btn = screen.getByRole("button", { name: /Retry with Opus 5\.6/ });
     fireEvent.click(btn);
     expect(screen.getByRole("button")).toBeDisabled();
   });
 
-  it("walks the chain: a refusal on Opus 5.5 offers Opus 4.8", () => {
-    render(<RefusalBanner refusal={{ ...REFUSAL, model: "claude-opus-5-5" }} />);
+  it("walks the chain: a refusal on Opus 5.6 offers Opus 4.8", () => {
+    render(<RefusalBanner refusal={{ ...REFUSAL, model: "claude-opus-5-6" }} />);
     expect(screen.getByRole("button", { name: /Retry with Opus 4\.8/ })).toBeInTheDocument();
   });
 

@@ -12,6 +12,8 @@ describe("latestSonnet", () => {
     const id = latestSonnet();
     expect(id).toMatch(/^claude-sonnet-/);
     expect(CLAUDE_MODELS.map((m) => m.value)).toContain(id);
+    // Brains on "latest Sonnet" moved to Sonnet 5.6 when it joined the catalog.
+    expect(id).toBe("claude-sonnet-5-6");
   });
 
   it("compares versions numerically, not by list order or as text", () => {
