@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.20.0](https://github.com/croll83/companion/compare/the-companion-v1.19.1...the-companion-v1.20.0) (2026-12-22)
+
+
+### Features
+
+* **models:** add Claude Opus 5.6 and Sonnet 5.6, Opus 5.6 becomes the default ([638a9f4](https://github.com/croll83/companion/commit/638a9f4e980ab769aeae5ffeebc2aef5627040a8))
+* **models:** add Claude Opus 5.6 and Sonnet 5.6, Opus 5.6 becomes the default ([0469b8a](https://github.com/croll83/companion/commit/0469b8a3c993f7a7a8cb644ca2c0297cf8635767))
+
 ## [1.19.1](https://github.com/croll83/companion/compare/the-companion-v1.19.0...the-companion-v1.19.1) (2026-12-18)
 
 
