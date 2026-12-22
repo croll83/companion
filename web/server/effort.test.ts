@@ -89,6 +89,21 @@ describe("Sonnet 5.5 effort", () => {
   });
 });
 
+// Opus 5.6 and Sonnet 5.6 take --effort (probed on CLI 2.1.355: all five levels
+// applied as given, `ultra` dropped to medium; ultracode applied with xhigh).
+// Without these rows a 5.6 session would get no --effort at all and run at the
+// CLI's own default (medium) while the UI showed another level.
+describe("5.6 effort", () => {
+  it("lists low to max, without ultra, and supports ultracode", () => {
+    for (const model of ["claude-opus-5-6", "claude-sonnet-5-6"]) {
+      expect(getEffortLevels(model)).toEqual(["low", "medium", "high", "xhigh", "max"]);
+      expect(isValidEffort(model, "ultra")).toBe(false);
+      expect(getDefaultEffort(model)).toBe("high");
+      expect(supportsUltracode(model)).toBe(true);
+    }
+  });
+});
+
 // The default a Claude model runs at when none was chosen: Companion's (high,
 // what a new session starts on), so it can be passed explicitly and the
 // session shows the level it really runs at.

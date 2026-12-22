@@ -10,7 +10,7 @@
  * passed explicitly instead of leaving the CLI to pick: the session then
  * reports the level it really runs at. Left to themselves the CLIs pick a
  * level Companion cannot see (Claude: per model and per user settings,
- * medium on Sonnet 5.5; Codex: the catalogue's default_reasoning_level, low
+ * medium on Sonnet 5.5 and on both 5.6 models; Codex: the catalogue's default_reasoning_level, low
  * on GPT-6.1-Sol), and the UI showed "High" for runs that were at low.
  */
 import {

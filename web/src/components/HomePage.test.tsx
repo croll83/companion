@@ -407,16 +407,16 @@ describe("HomePage", () => {
     await renderExisting();
     await screen.findByPlaceholderText("Fix a bug, build a feature, refactor code...");
 
-    // Opus 5.5 is DEFAULT_CLAUDE_MODEL, so it becomes the
+    // Opus 5.6 is DEFAULT_CLAUDE_MODEL, so it becomes the
     // default selection on a fresh HomePage.
-    const modelButton = screen.getByText("Opus 5.5");
+    const modelButton = screen.getByText("Opus 5.6");
     expect(modelButton).toBeInTheDocument();
 
     // Open model dropdown
     fireEvent.click(modelButton);
 
     // Should see model options
-    const sonnetOption = screen.getByText("Sonnet 5.5");
+    const sonnetOption = screen.getByText("Sonnet 5.6");
     expect(sonnetOption).toBeInTheDocument();
 
     // Select Sonnet
@@ -424,7 +424,7 @@ describe("HomePage", () => {
 
     // Verify dropdown closed and Sonnet is now shown
     expect(screen.queryByText("Haiku 5.5")).not.toBeInTheDocument(); // dropdown closed
-    expect(screen.getByText("Sonnet 5.5")).toBeInTheDocument(); // now selected
+    expect(screen.getByText("Sonnet 5.6")).toBeInTheDocument(); // now selected
   });
 
   // ─── Mode dropdown interaction ──────────────────────────────────────────────
@@ -687,7 +687,7 @@ describe("HomePage", () => {
     await waitFor(() => {
       expect(createSessionStreamMock).toHaveBeenCalledWith(
         expect.objectContaining({
-          model: "claude-opus-5-5",
+          model: "claude-opus-5-6",
           permissionMode: "bypassPermissions",
           cwd: "/repo",
           backend: "claude",
@@ -916,8 +916,8 @@ describe("HomePage", () => {
     await renderExisting();
     await screen.findByPlaceholderText("Fix a bug, build a feature, refactor code...");
 
-    // Open model dropdown — default is Opus 5.5 (DEFAULT_CLAUDE_MODEL).
-    const modelButton = screen.getByText("Opus 5.5");
+    // Open model dropdown — default is Opus 5.6 (DEFAULT_CLAUDE_MODEL).
+    const modelButton = screen.getByText("Opus 5.6");
     fireEvent.click(modelButton);
     expect(screen.getByText("Sonnet 5.5")).toBeInTheDocument();
 

@@ -66,22 +66,26 @@ describe("ModelSwitcher", () => {
     render(<ModelSwitcher sessionId="s1" />);
     fireEvent.click(screen.getByLabelText("Switch model"));
 
-    // Claude lineup: Fable 5.2, Opus 5.5, Opus 4.8, Opus 4.6, Sonnet 5.5, Haiku 5.5.
+    // Claude lineup: Fable 5.2, Opus 5.6, Opus 5.5, Opus 4.8, Opus 4.6,
+    // Sonnet 5.6, Sonnet 5.5, Haiku 5.5. The 5.5 models stay next to the 5.6
+    // ones that replaced them, so a session can be moved back if needed.
     // Fable 5.2 replaced 5.1, which is no longer offered for new switches.
     // Of the older families only Opus 4.8 and 4.6 stay; Opus 5, Sonnet 5 and
     // Haiku 4.5 were superseded and must not be offered for new switches.
     // Match exact labels because /Opus/ alone matches multiple entries.
     expect(screen.getByRole("option", { name: /Fable 5\.2/ })).toBeInTheDocument();
     expect(screen.queryByRole("option", { name: /Fable 5\.1/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /Opus 5\.6/ })).toBeInTheDocument();
     expect(screen.getByRole("option", { name: /Opus 5\.5/ })).toBeInTheDocument();
     expect(screen.getByRole("option", { name: /Opus 4\.8/ })).toBeInTheDocument();
     expect(screen.getByRole("option", { name: /Opus 4\.6/ })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /Sonnet 5\.6/ })).toBeInTheDocument();
     expect(screen.getByRole("option", { name: /Sonnet 5\.5/ })).toBeInTheDocument();
     expect(screen.getByRole("option", { name: /Haiku 5\.5/ })).toBeInTheDocument();
     expect(screen.queryByRole("option", { name: /Opus 5(?!\.)/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("option", { name: /Sonnet 5(?!\.)/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("option", { name: /Haiku 4\.5/ })).not.toBeInTheDocument();
-    expect(screen.getAllByRole("option").filter((o) => /Fable|Opus|Sonnet|Haiku/.test(o.textContent ?? ""))).toHaveLength(6);
+    expect(screen.getAllByRole("option").filter((o) => /Fable|Opus|Sonnet|Haiku/.test(o.textContent ?? ""))).toHaveLength(8);
   });
 
   it("marks the current model as selected", () => {
@@ -94,9 +98,9 @@ describe("ModelSwitcher", () => {
     const sonnetOption = screen.getByRole("option", { name: /Sonnet 5\.5/ });
     expect(sonnetOption).toHaveAttribute("aria-selected", "false");
 
-    // The newly added Opus 5.5 is not the active one in this fixture.
-    const opus55 = screen.getByRole("option", { name: /Opus 5\.5/ });
-    expect(opus55).toHaveAttribute("aria-selected", "false");
+    // The newly added Opus 5.6 is not the active one in this fixture.
+    const opus56 = screen.getByRole("option", { name: /Opus 5\.6/ });
+    expect(opus56).toHaveAttribute("aria-selected", "false");
   });
 
   it("sends set_model via WebSocket on selection", () => {
@@ -113,11 +117,11 @@ describe("ModelSwitcher", () => {
   it("optimistically updates the store after selection", () => {
     render(<ModelSwitcher sessionId="s1" />);
     fireEvent.click(screen.getByLabelText("Switch model"));
-    fireEvent.click(screen.getByRole("option", { name: /Sonnet 5\.5/ }));
+    fireEvent.click(screen.getByRole("option", { name: /Sonnet 5\.6/ }));
 
     expect(mockSetSdkSessions).toHaveBeenCalledOnce();
     const updatedSessions = mockSetSdkSessions.mock.calls[0][0];
-    expect(updatedSessions[0].model).toBe("claude-sonnet-5-5");
+    expect(updatedSessions[0].model).toBe("claude-sonnet-5-6");
   });
 
   it("does not send when selecting the already-active model", () => {
