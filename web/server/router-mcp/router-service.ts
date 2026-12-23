@@ -769,6 +769,8 @@ export class RouterService {
     const live = this.deps.wsBridge.getSession(sessionId);
     if (!live) return undefined;
     const perm = live.pendingPermissions.values().next().value;
+    // A multiple-choice question: Claude puts its text only in the input, and a voice caller needs it.
+    if (perm?.tool_name === "AskUserQuestion") return `approval for AskUserQuestion${questionText(perm.input)}`.slice(0, 600);
     if (perm) return `approval for ${perm.display_name || perm.tool_name}${perm.description ? `: ${perm.description}` : ""}`.slice(0, 300);
     const elicit = live.pendingElicitations?.values().next().value;
     if (elicit) return `question from ${elicit.request.server_name}: ${elicit.request.message}`.slice(0, 300);
@@ -806,6 +808,18 @@ export class RouterService {
   private unknownDomain(value: string): { ok: false; error: RouterErrorCode; message: string; domains: string[] } {
     return { ok: false, error: "not_found", message: `No domain "${value}"`, domains: this.deps.listDomains().map((d) => d.slug) };
   }
+}
+
+/** ": question (options: a, b)" for each question of an AskUserQuestion, "" when it has none. */
+function questionText(input: unknown): string {
+  const questions = (input as { questions?: unknown } | undefined)?.questions;
+  if (!Array.isArray(questions)) return "";
+  const lines = questions.flatMap((q: { question?: unknown; options?: unknown }) => {
+    if (typeof q?.question !== "string" || !q.question.trim()) return [];
+    const labels = Array.isArray(q.options) ? q.options.map((o: { label?: unknown }) => o?.label).filter((l) => typeof l === "string") : [];
+    return [`${q.question.trim()}${labels.length ? ` (options: ${labels.join(", ")})` : ""}`];
+  });
+  return lines.length ? `: ${lines.join(" / ")}` : "";
 }
 
 function fail(error: RouterErrorCode, message: string, extra: Record<string, unknown> = {}): { ok: false; error: RouterErrorCode; message: string } {
