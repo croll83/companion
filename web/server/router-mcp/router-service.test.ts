@@ -338,6 +338,25 @@ describe("getSession", () => {
     expect((service.getSession(A) as any).session.needs_input).toBe("approval for Bash");
   });
 
+  it("gives the text and the options of a multiple-choice question", () => {
+    // Claude's AskUserQuestion has no description: without this a voice caller only hears that the session waits.
+    const s = world.add(A)!;
+    s.pendingPermissions.set("p1", {
+      tool_name: "AskUserQuestion",
+      input: { questions: [{ question: "Which port?", options: [{ label: "80" }, { label: "8080" }] }, { question: "Deploy now?" }] },
+    });
+    expect((service.getSession(A) as any).session.needs_input).toBe(
+      "approval for AskUserQuestion: Which port? (options: 80, 8080) / Deploy now?",
+    );
+  });
+
+  it("still names a question whose input is missing or malformed", () => {
+    // The input comes from the CLI: a different shape must not break get_session.
+    const s = world.add(A)!;
+    s.pendingPermissions.set("p1", { tool_name: "AskUserQuestion", input: { questions: [null, { question: 3 }] } });
+    expect((service.getSession(A) as any).session.needs_input).toBe("approval for AskUserQuestion");
+  });
+
   it("names the MCP question (elicitation) the session waits for", () => {
     const s = world.add(A)!;
     s.pendingElicitations.set("e1", { request: { server_name: "google-drive", message: "Open the external file?" } });
