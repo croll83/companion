@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.20.1](https://github.com/croll83/companion/compare/the-companion-v1.20.0...the-companion-v1.20.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **router-mcp:** give the text of a multiple-choice question in needs_input ([1765cd5](https://github.com/croll83/companion/commit/1765cd5143ade3e91d5a3d44b2404bd99a1e44f8))
+* **router-mcp:** give the text of a multiple-choice question in needs_input ([c367852](https://github.com/croll83/companion/commit/c3678523ccde91fe6e708bb990f731654c4fd35e))
+
 ## [1.20.0](https://github.com/croll83/companion/compare/the-companion-v1.19.1...the-companion-v1.20.0) (2026-12-22)
 
 
