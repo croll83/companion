@@ -835,3 +835,20 @@ describe("MessageBubble - send time", () => {
     expect(await axe(container, { rules: { listitem: { enabled: false } } })).toHaveNoViolations();
   });
 });
+
+// Both sides link to the other session, with the summary rendered as plain text.
+it("renders an accessible peer link and passes axe accessibility checks", async () => {
+  const { axe } = await import("vitest-axe");
+  const message: ChatMessage = { id: "c", timestamp: 1000, role: "system", content: "Check tests",
+    contact: { incoming: true, peerName: "Build", peerId: "s2" } };
+  const { container, rerender } = render(<MessageBubble message={message} />);
+  expect(screen.getByText("Message from")).toBeTruthy();
+  expect(screen.getByText("Check tests")).toBeTruthy();
+  const link = screen.getByRole("link", { name: "Build" });
+  expect(link.getAttribute("href")).toBe("#/session/s2");
+  link.focus();
+  expect(document.activeElement).toBe(link);
+  expect(await axe(container)).toHaveNoViolations();
+  rerender(<MessageBubble message={{ ...message, contact: { ...message.contact!, incoming: false } }} />);
+  expect(screen.getByText("Message sent to")).toBeTruthy();
+});

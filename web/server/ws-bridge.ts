@@ -9,6 +9,7 @@ import type {
 } from "./session-types.js";
 import type { SessionStore } from "./session-store.js";
 import type { IBackendAdapter } from "./backend-adapter.js";
+import { getName as sessionName } from "./session-names.js";
 import { ClaudeAdapter } from "./claude-adapter.js";
 import type { ChromeControl } from "./chrome-browser.js";
 import type { RecorderManager } from "./recorder.js";
@@ -184,6 +185,8 @@ export class WsBridge {
   setArchivedCheck(isArchived: (sessionId: string) => boolean): void {
     this.isArchived = isArchived;
   }
+
+  resolveClaudePeer?: (pid: number) => string | undefined;
 
   /**
    * How to tell a session runs on a local provider (the launcher's record).
@@ -503,6 +506,31 @@ export class WsBridge {
       }
       // starting → initializing (or reconnecting → initializing)
       session.stateMachine.transition("initializing", "adapter_attached");
+    }
+
+    if (adapter instanceof ClaudeAdapter) {
+      adapter.prepareContact = (pid, summary) => {
+        const id = this.resolveClaudePeer?.(pid);
+        const peer = id && this.sessions.get(id);
+        if (!peer || peer === session) return;
+        return () => {
+          if (this.sessions.get(peer.id) !== peer || this.sessions.get(session.id) !== session) return;
+          const timestamp = Date.now();
+          // UI history only. Never feed an extra prompt into either CLI.
+          for (const target of [session, peer]) {
+            const incoming = target === peer;
+            const peerId = incoming ? session.id : peer.id;
+            const notice: BrowserIncomingMessage = {
+              type: "system_event", timestamp,
+              event: { subtype: "session_contact", peerId, incoming, summary,
+                peerName: sessionName(peerId) || peerId.slice(0, 8) },
+            };
+            this.appendHistory(target, notice);
+            this.persistSession(target);
+            this.broadcastToBrowsers(target, notice);
+          }
+        };
+      };
     }
 
     // ── onBrowserMessage — messages from backend → browsers ──────────────

@@ -110,6 +110,9 @@ const orchestrator = new SessionOrchestrator({
 wsBridge.setStore(sessionStore);
 wsBridge.setRecorder(recorder);
 wsBridge.setArchivedCheck((sessionId) => launcher.getSession(sessionId)?.archived === true);
+wsBridge.resolveClaudePeer = (pid) => launcher.listSessions().find((s) =>
+  s.pid === pid && s.backendType !== "codex" && launcher.isAlive(s.sessionId)
+)?.sessionId;
 // Local sessions keep their model (a Claude model would move the conversation off the provider).
 wsBridge.setLocalCheck((sessionId) => !!launcher.getSession(sessionId)?.local);
 // MCP elicitations: the session's domain, and whether it is an agent run nobody watches.

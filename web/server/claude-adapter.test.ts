@@ -282,6 +282,15 @@ describe("Protocol drift handling", () => {
 // ─── Known non-standard CLI message types ────────────────────────────────────
 
 describe("Known non-standard CLI message types", () => {
+  // Command boundaries have no visible content and should not produce protocol errors.
+  it("consumes command lifecycle notifications silently", () => {
+    adapter.attachWebSocket(createMockSocket("sess-1"));
+    for (const state of ["started", "completed"]) {
+      adapter.handleRawMessage(JSON.stringify({ type: "command_lifecycle", command_uuid: "cmd", state }) + "\n");
+    }
+    expect(browserMessageCb).not.toHaveBeenCalledWith(expect.objectContaining({ type: "error" }));
+  });
+
   it("rate_limit_event is silently consumed without protocol drift warning", () => {
     // The CLI sends rate_limit_event messages with throttle/allow status.
     // These should be silently consumed and NOT trigger protocol drift logs.

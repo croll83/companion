@@ -392,6 +392,36 @@ describe("prePopulateCommands", () => {
 // ─── CLI handlers ────────────────────────────────────────────────────────────
 
 describe("CLI handlers", () => {
+  // A lifecycle signal is not proof of delivery. Only the matching successful tool result is.
+  it("links both histories once on a confirmed Claude session send", async () => {
+    const cli = makeCliSocket("s1");
+    bridge.handleCLIOpen(cli, "s1");
+    bridge.handleCLIOpen(makeCliSocket("s2"), "s2");
+    bridge.resolveClaudePeer = (pid) => pid === 42 ? "s2" : undefined;
+    const frame = (msg: object) => bridge.handleCLIMessage(cli, JSON.stringify(msg) + "\n");
+    const history = (id: string) => bridge.getSession(id)!.messageHistory.filter(m => m.type === "system_event");
+    for (const state of ["started", "completed"]) {
+      await frame({ type: "command_lifecycle", state, command_uuid: "cmd", uuid: state });
+    }
+    const send = (id: string) => frame({ type: "assistant", uuid: id, message: { id, content: [{
+      type: "tool_use", id, name: "SendMessage", input: {
+        recipient_kind: "session", recipient: "uds:/tmp/cc-socks/42.sock", summary: "Check tests",
+      },
+    }] } });
+    const result = (id: string, success: boolean) => frame({ type: "user", tool_use_result: { success },
+      message: { content: [{ type: "tool_result", tool_use_id: id }] } });
+    await send("a");
+    await result("a", false);
+    await send("b");
+    await result("other", true);
+    expect(history("s1")).toHaveLength(0);
+    expect(history("s2")).toHaveLength(0);
+    await result("b", true);
+    await result("b", true);
+    expect(history("s1")).toMatchObject([{ event: { subtype: "session_contact", incoming: false, peerId: "s2", summary: "Check tests" } }]);
+    expect(history("s2")).toMatchObject([{ event: { incoming: true, peerId: "s1" } }]);
+  });
+
   it("handleCLIOpen: sets backendAdapter and broadcasts cli_connected", () => {
     const browser = makeBrowserSocket("s1");
     bridge.handleBrowserOpen(browser, "s1");

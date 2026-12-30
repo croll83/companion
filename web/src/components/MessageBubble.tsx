@@ -1,3 +1,4 @@
+import { sessionHash } from "../utils/routing.js";
 import { BackendIcon } from "./BackendIcon.js";
 import { createContext, useContext, useEffect, useRef, useState, useMemo, type ComponentProps } from "react";
 import Markdown, { type Components } from "react-markdown";
@@ -148,6 +149,19 @@ export function MessageBubble({ message }: { message: ChatMessage }) {
           </span>
           <MessageTime message={message} tone="on-tint" className="self-end shrink-0 ml-1" />
         </div>
+      </div>
+    );
+  }
+
+  if (message.role === "system" && message.contact) {
+    const { peerId, peerName, incoming } = message.contact;
+    return (
+      <div className="my-1 border-l-2 border-cc-primary bg-cc-card rounded-r-lg px-3 py-2 text-sm text-cc-fg break-words">
+        <div className="text-xs mb-1">
+          <span className="text-cc-muted">{incoming ? "Message from" : "Message sent to"} </span>
+          <a href={sessionHash(peerId)} className="font-medium underline underline-offset-2">{peerName}</a>
+        </div>
+        {message.content}
       </div>
     );
   }

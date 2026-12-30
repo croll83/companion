@@ -264,6 +264,7 @@ export interface CLIControlResponseMessage {
 
 /** CLI echoes user messages back (including subagent tool_result blocks). */
 export interface CLIUserEchoMessage {
+  tool_use_result?: { success?: boolean };
   type: "user";
   message: { role: string; content: unknown };
   uuid?: string;
@@ -312,6 +313,7 @@ export interface CLIPromptSuggestionMessage {
 }
 
 export type CLIMessage =
+  | { type: "command_lifecycle"; command_uuid: string; state: string }
   | CLISystemMessage
   | CLIAssistantMessage
   | CLIResultMessage
@@ -383,6 +385,7 @@ export type BrowserIncomingMessageBase =
   | {
     type: "system_event";
     event:
+      | { subtype: "session_contact"; peerId: string; peerName: string; incoming: boolean; summary: string }
       | Pick<CLICompactBoundaryMessage, "subtype" | "compact_metadata" | "uuid" | "session_id">
       | Pick<CLITaskNotificationMessage, "subtype" | "task_id" | "status" | "output_file" | "summary" | "uuid" | "session_id">
       | Pick<CLIFilesPersistedMessage, "subtype" | "files" | "failed" | "processed_at" | "uuid" | "session_id">
