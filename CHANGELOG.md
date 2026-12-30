@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.20.2](https://github.com/croll83/companion/compare/the-companion-v1.20.1...the-companion-v1.20.2) (2026-12-30)
+
+
+### Bug Fixes
+
+* **claude:** link confirmed session messages and recognize command lifecycle events ([26e9628](https://github.com/croll83/companion/commit/26e96287626807de19e7fe987985cec9d89d95fe))
+* **claude:** link confirmed session messages and recognize command lifecycle events ([cf5fd68](https://github.com/croll83/companion/commit/cf5fd68a46741e37beea30a6aea9ac38c429fc26))
+
 ## [1.20.1](https://github.com/croll83/companion/compare/the-companion-v1.20.0...the-companion-v1.20.1) (2026-12-23)
 
 
