@@ -43,8 +43,10 @@ describe("Claude ws-bridge method drift vs upstream Agent SDK snapshot", () => {
     // - control_cancel_request: cancels a pending control_request (v2.1.81+)
     // - streamlined_text / streamlined_tool_use_summary: simplified output mode (@internal, v2.1.81+)
     // - prompt_suggestion: predicted next user prompts (v2.1.81+)
+    // - command_lifecycle: command boundaries observed on the Claude CLI transport
     const localRawTransportTypes = new Set([
       "control_request", "keep_alive", "user", "rate_limit_event",
+      "command_lifecycle",
       "control_cancel_request", "streamlined_text", "streamlined_tool_use_summary", "prompt_suggestion",
     ]);
 
