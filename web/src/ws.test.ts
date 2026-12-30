@@ -1110,6 +1110,16 @@ describe("handleMessage: status_change", () => {
 // handleMessage: system_event
 // ===========================================================================
 describe("handleMessage: system_event", () => {
+  // Contact cards must survive both live delivery and a history reload.
+  it.each(["live", "history"])("keeps peer links in %s events", (mode) => {
+    wsModule.connectSession("s1");
+    fireMessage({ type: "session_init", session: makeSession("s1") });
+    const event = { subtype: "session_contact", peerId: "s2", incoming: true, peerName: "Tests", summary: "Run tests" };
+    const msg = { type: "system_event", event, timestamp: 1500 };
+    fireMessage(mode === "live" ? msg : { type: "message_history", messages: [msg] });
+    expect(useStore.getState().messages.get("s1")).toMatchObject([{ role: "system", contact: event, content: event.summary }]);
+  });
+
   it("appends compact/task/files events as system chat messages", () => {
     wsModule.connectSession("s1");
     fireMessage({ type: "session_init", session: makeSession("s1") });

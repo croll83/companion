@@ -318,6 +318,7 @@ function sendBrowserNotification(title: string, body: string, tag: string) {
 function summarizeSystemEvent(
   event: Extract<BrowserIncomingMessage, { type: "system_event" }>["event"],
 ): string | null {
+  if (event.subtype === "session_contact") return event.summary || "Session message";
   if (event.subtype === "compact_boundary") {
     return `Context compacted (${event.compact_metadata.trigger}, pre-tokens: ${event.compact_metadata.pre_tokens}).`;
   }
@@ -986,6 +987,7 @@ function handleParsedMessage(
         id: nextId(),
         role: "system",
         content: summary,
+        ...(data.event.subtype === "session_contact" && { contact: data.event }),
         ...messageTime(data.timestamp),
       });
       break;
@@ -1224,6 +1226,7 @@ function handleParsedMessage(
             id: `hist-system-event-${i}`,
             role: "system",
             content: summary,
+            ...(histMsg.event.subtype === "session_contact" && { contact: histMsg.event }),
             ...messageTime(histMsg.timestamp),
           });
         }

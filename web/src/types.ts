@@ -16,6 +16,7 @@ export type { SessionState, PermissionRequest, AiValidationInfo, ContentBlock, B
 export type { SessionPhase } from "../server/session-state-machine.js";
 
 export interface ChatMessage {
+  contact?: { peerId: string; peerName: string; incoming: boolean };
   id: string;
   role: "user" | "assistant" | "system";
   content: string;

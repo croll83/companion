@@ -266,6 +266,10 @@ export class ClaudeAdapter implements IBackendAdapter {
 
   // -- IBackendAdapter: Event registration ------------------------------------
 
+  // Resolve a live peer at tool invocation, then publish only after its matching success.
+  prepareContact?: (pid: number, summary: string) => (() => void) | undefined;
+  private pendingContacts = new Map<string, () => void>();
+
   onBrowserMessage(cb: (msg: BrowserIncomingMessage) => void): void {
     this.browserMessageCb = cb;
   }
@@ -845,7 +849,19 @@ export class ClaudeAdapter implements IBackendAdapter {
         // Silently consume keepalives
         break;
 
+      case "command_lifecycle":
+        // Command boundaries also occur outside peer messaging. They carry no routing data.
+        break;
+
       case "user":
+        if (this.pendingContacts.size && Array.isArray(msg.message?.content)) {
+          for (const block of msg.message.content) {
+            if (block?.type !== "tool_result") continue;
+            const publish = this.pendingContacts.get(block.tool_use_id);
+            this.pendingContacts.delete(block.tool_use_id);
+            if (!block.is_error && msg.tool_use_result?.success === true) publish?.();
+          }
+        }
         // CLI echoes back user messages (including tool_result blocks from
         // subagents). These are purely informational — the bridge already
         // persists user messages from the browser side. Silently drop them
@@ -1078,6 +1094,16 @@ export class ClaudeAdapter implements IBackendAdapter {
   // -- Assistant, result, stream ----------------------------------------------
 
   private handleAssistantMessage(msg: CLIAssistantMessage): void {
+    for (const block of msg.message?.content ?? []) {
+      if (block.type !== "tool_use" || block.name !== "SendMessage") continue;
+      const input = block.input;
+      if (input?.recipient_kind !== "session" || typeof input.recipient !== "string") continue;
+      const pid = /^uds:.*\/cc-socks\/(\d+)\.sock$/.exec(input.recipient)?.[1];
+      if (!pid) continue;
+      const summary = typeof input.summary === "string" ? input.summary.trim().slice(0, 240) : "";
+      const publish = this.prepareContact?.(Number(pid), summary);
+      if (publish) this.pendingContacts.set(block.id, publish);
+    }
     this.browserMessageCb?.({
       type: "assistant",
       message: msg.message,
@@ -1087,6 +1113,7 @@ export class ClaudeAdapter implements IBackendAdapter {
   }
 
   private handleResultMessage(msg: CLIResultMessage): void {
+    this.pendingContacts.clear();
     this.browserMessageCb?.({
       type: "result",
       data: msg,

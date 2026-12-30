@@ -1503,6 +1503,12 @@ export function Playground() {
           description="System message summarizing batch tool execution"
         >
           <div className="space-y-4 max-w-3xl">
+            <Card label="Claude session message">
+              <MessageBubble message={{
+                id: "contact", timestamp: Date.now(), role: "system", content: "Check the latest test results",
+                contact: { peerId: "demo", peerName: "Release checks", incoming: true },
+              }} />
+            </Card>
             <Card label="Summary as system message">
               <MessageBubble
                 message={{
